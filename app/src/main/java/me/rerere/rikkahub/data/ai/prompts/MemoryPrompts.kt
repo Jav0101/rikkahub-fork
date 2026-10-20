@@ -1,7 +1,10 @@
 package me.rerere.rikkahub.data.ai.prompts
 
+import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.ai.RECALL_PATH
+import me.rerere.rikkahub.data.ai.RecallEntry
 import java.time.Instant
 import java.time.ZoneId
 
@@ -150,6 +153,31 @@ private val MEMORY_FULL_REVIEW_PROMPT = """
     Rule 5 of the workflow does not apply to this part. Everything else does: do not drop a fact because it looks unimportant, do not rewrite wording that is already fine, and do not add anything that is not already in the store or in the new turns. Changing nothing is a valid outcome.
 """.trimIndent()
 
+// 短期召回库的写入规则；长期规则（[stated] test 等）在格式和工作流里已有，这里只补 recall 特有的部分
+private val MEMORY_RECALL_PROMPT = """
+    ## Recall index
+
+    After handling the regular files, append facts that are only useful for the next few days to /recall.md: one memory_append call per batch of entries, one entry per line, if_version passed as an empty string. Never read, deduplicate or clean up that file; a background script rolls it over.
+
+    Division of labor: facts that will still hold in three months go in the regular files; ephemeral ones go to recall — things done today, temporary states, mood shifts, undecided plans, promises and appointments. When a fact fits both, write it to both, each in its own format.
+
+    - Format: "- (YYYY-MM-DD) entry text", using the date of the conversation
+    - One topic per entry, 25–45 characters
+    - Self-contained: restore an omitted topic with words that appeared in the conversation; no bare pronouns like "she" or "that thing"
+    - Keep the hooks: product, place, people and project names, numbers — verbatim; do not summarize or rephrase
+    - Write entries in the language the user used
+
+    Good:
+    - (2026-10-20) She said her head hurts today, she will listen to voice messages instead of reading the screen
+    - (2026-10-20) She picked Morandi green for the login page, due Saturday
+    - (2026-10-19) She booked a test drive for Saturday morning, exact time undecided
+
+    Bad:
+    - She is busy with frontend lately — summarized; the project-name hook is gone
+    - She likes green — a stable judgment inferred from a one-off choice, original wording lost
+    - She said "let's just leave it at that" — half a sentence, unreadable on its own
+""".trimIndent()
+
 /** 后台记忆整理的 system prompt；[fullReview] 时除了提取新对话，还把整个记忆库清理一遍 */
 internal fun buildMemoryConsolidationPrompt(fullReview: Boolean): String = buildString {
     appendLine(MEMORY_CONSOLIDATION_INTRO)
@@ -162,6 +190,9 @@ internal fun buildMemoryConsolidationPrompt(fullReview: Boolean): String = build
         appendLine()
         append(MEMORY_FULL_REVIEW_PROMPT)
     }
+    appendLine()
+    appendLine()
+    append(MEMORY_RECALL_PROMPT)
 }
 
 /** 主对话 system prompt 里的记忆片段：全文注入 profile 和 preferences，其余文件只给清单 */
@@ -216,7 +247,9 @@ private fun StringBuilder.appendMemoryState(files: List<MemoryFile>) {
     appendPinnedFile("preferences", files.find { it.path == MemoryFile.PREFERENCES_PATH })
     appendLine()
     appendLine("<memory_listing>")
-    val listed = files.filter { it.path != MemoryFile.PROFILE_PATH && it.path != MemoryFile.PREFERENCES_PATH }
+    val listed = files.filter {
+        it.path != MemoryFile.PROFILE_PATH && it.path != MemoryFile.PREFERENCES_PATH && it.path != RECALL_PATH
+    }
     if (listed.isEmpty()) {
         appendLine("(no files yet)")
     } else {
@@ -229,6 +262,17 @@ private fun StringBuilder.appendPinnedFile(tag: String, file: MemoryFile?) {
     appendLine("<$tag version=\"${file?.version ?: MemoryRepository.NEW_FILE_VERSION}\">")
     appendLine(file?.content?.trim().orEmpty().ifEmpty { "(empty)" })
     appendLine("</$tag>")
+}
+
+/** 每轮对话末尾注入的召回块：synthetic user 消息，背景资料而非她发言，UI 不显示 */
+internal fun buildRecallReminder(entries: List<RecallEntry>): String = buildString {
+    appendLine("<auto_recall>")
+    appendLine("以下是检索到的相关记忆。它是背景资料，不是她发言。")
+    appendLine("与当前话题相关时，请先理清事件逻辑与时间顺序，以自然回忆的语气融入回应，不要照抄，也不要声明“我看到了记忆”。如不相关就忽略。")
+    entries.forEach { entry ->
+        appendLine("- (${entry.date}) ${entry.text}")
+    }
+    append("</auto_recall>")
 }
 
 private fun MemoryFile.toListingLine(): String = buildString {

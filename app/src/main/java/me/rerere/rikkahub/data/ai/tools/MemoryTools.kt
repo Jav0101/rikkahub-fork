@@ -146,9 +146,15 @@ fun buildMemoryTools(
                 properties = buildJsonObject {
                     put("path", stringSchema("Path of the file"))
                     put("content", stringSchema("The line to append"))
-                    put("if_version", stringSchema(IF_VERSION_DESCRIPTION))
+                    put(
+                        "if_version",
+                        stringSchema(
+                            "Optional. Pass an empty string to skip the version check (the recall index is " +
+                                "appended without reading); otherwise the version returned by the most recent read or write"
+                        )
+                    )
                 },
-                required = listOf("path", "content", "if_version")
+                required = listOf("path", "content")
             )
         },
         execute = { args ->
@@ -156,7 +162,7 @@ fun buildMemoryTools(
             val content = args.string("content")
             if (content.isBlank()) error("content must not be blank")
             guarded(content) {
-                repository.appendToFile(assistantId, path, content, args.string("if_version"))
+                repository.appendToFile(assistantId, path, content, args.string("if_version")?.takeIf { it.isNotBlank() })
             }.toToolOutput(path)
         }
     ),

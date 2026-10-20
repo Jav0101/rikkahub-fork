@@ -18,6 +18,7 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryPrompt
+import me.rerere.rikkahub.data.ai.prompts.buildRecallReminder
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
@@ -65,6 +66,8 @@ class ChatTurnContext(
     val conversationSystemPrompt: String?,
     val workspaceCwd: String?,
     val memories: List<MemoryFile>,
+    // 本轮按她最新发言从 /recall.md 检索出的短期条目；注入在上下文末尾，不进 system prompt 以免打爆缓存
+    val recallEntries: List<RecallEntry>,
     val tools: List<Tool>,
 )
 
@@ -110,6 +113,11 @@ class ChatRequestFactory(
             conversationSystemPrompt = conversation.customSystemPrompt,
             workspaceCwd = conversation.workspaceCwd,
             memories = if (assistant.enableMemory) memoryRepository.getFiles(assistant.memoryId) else emptyList(),
+            recallEntries = if (assistant.enableMemory) {
+                MemoryRecall.searchForConversation(memoryRepository, assistant.memoryId, conversation)
+            } else {
+                emptyList()
+            },
             tools = chatToolFactory.createTools(
                 settings = settings,
                 assistant = assistant,
@@ -227,6 +235,10 @@ class ChatRequestFactory(
                 add(UIMessage.system(prompt = system).copy(isSynthetic = true))
             }
             addAll(messages.limitContext(assistant.contextMessageLimit))
+            // 短期召回放上下文最末：前缀不变，提示词缓存不受影响；synthetic 消息 UI 不显示
+            if (turn.recallEntries.isNotEmpty()) {
+                add(UIMessage.user(buildRecallReminder(turn.recallEntries)).copy(isSynthetic = true))
+            }
         }.transforms(
             transformers = inputTransformers,
             context = context,

@@ -219,6 +219,10 @@ class MemoryConsolidator(
             batch.pending.consolidatedThrough?.let { advance(batch.conversation.id, it) } == true
         }
 
+        // recall 库滚动清理：丢掉窗口外、超上限的条目；失败不影响整理结果
+        runCatching { MemoryRecall.trimStore(memoryRepository, memoryId) }
+            .onFailure { Logging.log(TAG, "trim recall $memoryId: $it") }
+
         val steps = finished.message.getTools()
         val touched = steps.mapNotNull { it.memoryWritePath() }
             .map { MemoryFile.normalizePath(it) ?: it }
