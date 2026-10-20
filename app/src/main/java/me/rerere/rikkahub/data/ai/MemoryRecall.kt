@@ -83,7 +83,7 @@ object MemoryRecall {
             .groupBy { it.text }
             .map { (_, group) -> group.maxBy { it.date } }
             .map { entry ->
-                val hit = tokenize(entry.text).sumOf { queryTerms[it] ?: 0.0 }
+                val hit = tokenize(entry.text).keys.fold(0.0) { acc, term -> acc + (queryTerms[term] ?: 0.0) }
                 val age = ChronoUnit.DAYS.between(entry.date, today).coerceIn(0, RECALL_WINDOW_DAYS)
                 val recency = 1.0 - 0.3 * age / RECALL_WINDOW_DAYS
                 val repeat = 1.0 + 0.2 * minOf((counts[entry.text] ?: 1) - 1, 4)

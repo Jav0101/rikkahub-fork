@@ -14,7 +14,7 @@ val buildWebUi = tasks.register<Exec>("buildWebUi") {
     workingDir = webUiDir.asFile
     when {
         Os.isFamily(Os.FAMILY_MAC) -> commandLine("zsh", "-ic", "pnpm run build")
-        Os.isFamily(Os.FAMILY_WINDOWS) -> commandLine("cmd", "/c", "pnpm run build")
+        Os.isFamily(Os.FAMILY_WINDOWS) -> commandLine("cmd", "/c", "build-local.cmd")
         else -> commandLine("pnpm", "run", "build")
     }
 
