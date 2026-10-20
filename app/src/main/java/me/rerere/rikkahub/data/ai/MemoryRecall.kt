@@ -5,18 +5,18 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import kotlin.math.sqrt
 
 // /recall.md：做梦整理时追加、每轮对话前检索的短期召回库
 const val RECALL_PATH = "/recall.md"
 
-// 只保留最近 7 天的条目；超过 200 条时挤掉最旧的
-private const val RECALL_WINDOW_DAYS = 7L
+// 条目保留 8 天，超 200 条挤最旧；最近 2 天不召回——那几天的内容还在当前上下文和她的日记里
+private const val RECALL_KEEP_DAYS = 8L
+private const val RECALL_AFTER_DAYS = 2L
 private const val RECALL_MAX_ENTRIES = 200
 
-// 每轮最多注入 3 条；得分低于阈值的不注入，宁缺毋滥
+// 每轮最多注入 3 条；命中的实词钩子不足一个的不注入，宁缺毋滥
 private const val RECALL_TOP_K = 3
-private const val RECALL_MIN_SCORE = 0.8
+private const val RECALL_MIN_HOOKS = 1.0
 
 /** recall 库里的一个条目 */
 data class RecallEntry(
@@ -39,11 +39,11 @@ object MemoryRecall {
     }.toList()
 
     /**
-     * 滚动清理：丢掉窗口外的条目，超过上限时挤掉最旧的。
+     * 滚动清理：丢掉 8 天前的条目，超过上限时挤掉最旧的。
      * frontmatter 和没解析出来的行原样保留。返回 null 表示无需改写。
      */
     fun trim(content: String, today: LocalDate): String? {
-        val earliest = today.minusDays(RECALL_WINDOW_DAYS)
+        val earliest = today.minusDays(RECALL_KEEP_DAYS)
         val kept = content.lines().filter { line ->
             val parsed = parseLine(line)
             parsed == null || !parsed.first.isBefore(earliest)
@@ -66,35 +66,49 @@ object MemoryRecall {
     /**
      * 用 [query]（她最新的发言）给条目打分。
      *
-     * 得分 = 命中词权重和 × 新鲜度 × 重复度 ÷ √(query 总权重)。
-     * 新鲜度：今天 1.0 线性衰减到窗口边缘 0.7。
-     * 重复度：同文本出现 k 次乘 (1 + 0.2×(k−1))，封顶 2 倍——反复提及的事更重要。
+     * 只召回 [RECALL_AFTER_DAYS] 天前到 [RECALL_KEEP_DAYS] 天前的条目：更近的还在上下文和日记里，
+     * 召回会重复；更旧的已经滚出窗口。
+     *
+     * 门槛和排序分开：
+     * - 门槛 = 命中的实词钩子权重和，至少 1.0（即命中一个实词）才注入。虚词命中不算相关性。
+     * - 排序 = 命中权重和 × 新鲜度 × 重复度。
+     *
+     * 门槛不做 query 长度归一化：同一轮里比较的是不同条目，query 相同，归一化不影响排序；
+     * 而一旦归一化，阈值就随 query 长短漂移，实测会把"杭州出差"这类明显相关的条目压到阈值以下。
      */
     fun search(entries: List<RecallEntry>, query: String, today: LocalDate): List<RecallEntry> {
         if (entries.isEmpty() || query.isBlank()) return emptyList()
-        val earliest = today.minusDays(RECALL_WINDOW_DAYS)
-        val queryTerms = tokenize(query)
-        val queryNorm = sqrt(queryTerms.values.sum())
-        if (queryTerms.isEmpty() || queryNorm <= 0.0) return emptyList()
+        val newest = today.minusDays(RECALL_AFTER_DAYS)
+        val oldest = today.minusDays(RECALL_KEEP_DAYS)
+        // 只用实词钩子打分：单字和含停用字的 gram 不足以证明相关
+        val queryHooks = tokenize(query).filterValues { it >= TOKEN_WEIGHT }
+        if (queryHooks.isEmpty()) return emptyList()
 
-        val windowed = entries.filter { !it.date.isBefore(earliest) }
+        val windowed = entries.filter { !it.date.isBefore(oldest) && !it.date.isAfter(newest) }
         val counts = windowed.groupingBy { it.text }.eachCount()
         return windowed
             .groupBy { it.text }
-            .map { (_, group) -> group.maxBy { it.date } }
+            .values
+            .mapNotNull { group -> group.maxByOrNull { it.date } }
             .map { entry ->
-                val hit = tokenize(entry.text).keys.fold(0.0) { acc, term -> acc + (queryTerms[term] ?: 0.0) }
-                val age = ChronoUnit.DAYS.between(entry.date, today).coerceIn(0, RECALL_WINDOW_DAYS)
-                val recency = 1.0 - 0.3 * age / RECALL_WINDOW_DAYS
+                val entryTerms = tokenize(entry.text)
+                // 命中权重和：Map 不是 Iterable，直接 sumOf 编译不过
+                val hit = queryHooks.keys.fold(0.0) { acc, term -> acc + if (term in entryTerms) TOKEN_WEIGHT else 0.0 }
+                // 距召回期起点几天，0 是最近的可召回日
+                val age = ChronoUnit.DAYS.between(entry.date, newest).coerceIn(0, RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
+                val recency = 1.0 - 0.3 * age / (RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
                 val repeat = 1.0 + 0.2 * minOf((counts[entry.text] ?: 1) - 1, 4)
-                entry to hit * recency * repeat / queryNorm
+                Scored(entry, hit, hit * recency * repeat)
             }
-            .filter { it.second >= RECALL_MIN_SCORE }
-            .sortedByDescending { it.second }
+            .filter { it.hit >= RECALL_MIN_HOOKS }
+            .sortedByDescending { it.score }
             .take(RECALL_TOP_K)
-            .map { it.first }
+            .map { it.entry }
             .sortedByDescending { it.date }
     }
+
+    /** 门槛看 [hit]（命中的实词钩子权重和），排序用 [score]（再乘新鲜度和重复度） */
+    private data class Scored(val entry: RecallEntry, val hit: Double, val score: Double)
 
     /** 取她最新一条非合成的发言作为 query 检索 recall 库；时间提醒等合成消息不能当 query */
     suspend fun searchForConversation(
