@@ -97,7 +97,7 @@ val appModule = module {
     // /recall.md 向量检索：嵌入器独立注册，UI 要观察它的下载/就绪状态
     single { OnnxEmbedder(context = get()) }
 
-    single<RecallVector> {
+    single {
         RecallVectorStore(
             context = get(),
             memoryRepository = get(),
@@ -105,6 +105,9 @@ val appModule = module {
             appScope = get(),
         )
     }
+    // 接口绑定与具体类共用同一实例：ChatRequestFactory 依赖 RecallVector，
+    // MemoryConsolidator/AssistantDetailVM 依赖具体类 RecallVectorStore
+    single<RecallVector> { get<RecallVectorStore>() }
 
     single {
         ChatRequestFactory(
