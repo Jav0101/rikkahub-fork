@@ -74,6 +74,7 @@ class MemoryConsolidator(
     private val conversationRepo: ConversationRepository,
     private val consolidationDao: MemoryConsolidationDAO,
     private val settingsStore: SettingsStore,
+    private val recallVectorStore: RecallVectorStore,
 ) : MemoryConsolidationWorker {
 
     override suspend fun pendingOf(conversation: Conversation): PendingMemoryConversation? =
@@ -222,6 +223,12 @@ class MemoryConsolidator(
         // recall 库滚动清理：丢掉窗口外、超上限的条目；失败不影响整理结果
         runCatching { MemoryRecall.trimStore(memoryRepository, memoryId) }
             .onFailure { Logging.log(TAG, "trim recall $memoryId: $it") }
+
+        // 清理后同步向量侧车索引：补嵌新条目、裁掉旧向量；失败不影响整理结果
+        if (settings.vectorRecallEnabled) {
+            runCatching { recallVectorStore.syncAfterConsolidation(memoryId) }
+                .onFailure { Logging.log(TAG, "sync recall vectors $memoryId: $it") }
+        }
 
         val steps = finished.message.getTools()
         val touched = steps.mapNotNull { it.memoryWritePath() }

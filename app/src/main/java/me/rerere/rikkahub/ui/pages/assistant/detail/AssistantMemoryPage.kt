@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.ai.MemoryConsolidationStatus
+import me.rerere.rikkahub.data.ai.OnnxEmbedder
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.groupByDirectory
@@ -94,6 +95,8 @@ fun AssistantMemoryPage(id: String) {
     val assistant by vm.assistant.collectAsStateWithLifecycle()
     val memories by vm.memories.collectAsStateWithLifecycle()
     val consolidation by vm.memoryConsolidation.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val embedderState by vm.embedderState.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val pagerState = rememberPagerState { MemoryTab.entries.size }
@@ -154,7 +157,10 @@ fun AssistantMemoryPage(id: String) {
 
                     MemoryTab.SETTINGS -> MemorySettingsTab(
                         assistant = assistant,
+                        vectorRecallEnabled = settings.vectorRecallEnabled,
+                        embedderState = embedderState,
                         onUpdateAssistant = { vm.update(it) },
+                        onVectorRecallChange = { vm.setVectorRecall(it) },
                     )
                 }
             }
@@ -165,7 +171,10 @@ fun AssistantMemoryPage(id: String) {
 @Composable
 private fun MemorySettingsTab(
     assistant: Assistant,
+    vectorRecallEnabled: Boolean,
+    embedderState: OnnxEmbedder.State,
     onUpdateAssistant: (Assistant) -> Unit,
+    onVectorRecallChange: (Boolean) -> Unit,
 ) {
     var showTimeReminderIntervalDialog by remember(assistant.id) { mutableStateOf(false) }
     var timeReminderIntervalInput by remember(assistant.id) { mutableStateOf("") }
@@ -265,6 +274,13 @@ private fun MemorySettingsTab(
                 supportingContent = { Text(stringResource(R.string.assistant_page_recent_chats_desc)) },
                 headlineContent = { Text(stringResource(R.string.assistant_page_recent_chats)) },
             )
+            switchItem(
+                checked = vectorRecallEnabled,
+                onCheckedChange = onVectorRecallChange,
+                enabled = assistant.enableMemory,
+                supportingContent = { Text(vectorRecallStatusText(vectorRecallEnabled, embedderState)) },
+                headlineContent = { Text(stringResource(R.string.assistant_page_memory_vector)) },
+            )
         }
 
         CardGroup {
@@ -302,6 +318,20 @@ private fun MemorySettingsTab(
             }
         }
     }
+}
+
+/** 开关关闭显示功能说明；打开后显示嵌入器状态（准备/下载进度/就绪/失败） */
+@Composable
+private fun vectorRecallStatusText(enabled: Boolean, state: OnnxEmbedder.State): String = when {
+    !enabled -> stringResource(R.string.assistant_page_memory_vector_desc)
+    state is OnnxEmbedder.State.Downloading ->
+        stringResource(R.string.assistant_page_memory_vector_downloading, (state.progress * 100).toInt())
+
+    state is OnnxEmbedder.State.Failed ->
+        stringResource(R.string.assistant_page_memory_vector_failed, state.message)
+
+    state is OnnxEmbedder.State.Ready -> stringResource(R.string.assistant_page_memory_vector_ready)
+    else -> stringResource(R.string.assistant_page_memory_vector_preparing)
 }
 
 @Composable

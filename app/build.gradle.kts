@@ -302,6 +302,9 @@ dependencies {
     // sqlite-android (requery SQLite for Android)
     implementation(libs.sqlite.android)
 
+    // Onnx Runtime：/recall.md 向量检索的端内推理（bge-small-zh-v1.5 int8），模型文件首次使用时下载
+    implementation(libs.onnxruntime.android)
+
     // modules
     implementation(project(":ai"))
     implementation(project(":web"))

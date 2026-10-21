@@ -6,6 +6,9 @@ import com.google.firebase.crashlytics.crashlytics
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
+import me.rerere.rikkahub.data.ai.OnnxEmbedder
+import me.rerere.rikkahub.data.ai.RecallVector
+import me.rerere.rikkahub.data.ai.RecallVectorStore
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.event.AppEventBus
@@ -91,6 +94,18 @@ val appModule = module {
         )
     }
 
+    // /recall.md 向量检索：嵌入器独立注册，UI 要观察它的下载/就绪状态
+    single { OnnxEmbedder(context = get()) }
+
+    single<RecallVector> {
+        RecallVectorStore(
+            context = get(),
+            memoryRepository = get(),
+            embedder = get(),
+            appScope = get(),
+        )
+    }
+
     single {
         ChatRequestFactory(
             context = get(),
@@ -98,6 +113,7 @@ val appModule = module {
             usageRecorder = get(),
             chatToolFactory = get(),
             memoryRepository = get(),
+            recallVector = get(),
             templateTransformer = get(),
             workspaceRepository = get(),
         )

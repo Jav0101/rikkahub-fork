@@ -1,0 +1,112 @@
+package me.rerere.rikkahub.data.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+/**
+ * 纯 JVM 单测：只测 [MemoryRecall.search] 的排序/门槛逻辑，不碰 Android/ONNX。
+ * cosines 数组与 entries 下标一一对应，Double.NaN 表示该条目暂无向量（放行）。
+ */
+class MemoryRecallTest {
+    private val today: LocalDate = LocalDate.of(2026, 10, 20)
+
+    private fun e(date: String, text: String) =
+        RecallEntry(LocalDate.parse(date), text)
+
+    @Test
+    fun `纯词法路径与旧版行为一致`() {
+        val entries = listOf(
+            e("2026-10-18", "用户喜欢喝拿铁咖啡"),
+            e("2026-10-17", "用户在学吉他"),
+            e("2026-10-14", "用户聊过咖啡拉花教程"),
+        )
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, cosines = null)
+        // 只有含"拿铁咖啡"钩子的两条命中，按日期降序
+        assertEquals(listOf("2026-10-18", "2026-10-14"), out.map { it.date.toString() })
+    }
+
+    @Test
+    fun `纯向量路径可以召回无词法交集的条目`() {
+        val entries = listOf(
+            e("2026-10-17", "她养了一只叫小白的猫"),
+            e("2026-10-16", "明天要去杭州出差"),
+        )
+        // 查询"宠物"有词法钩子但两条都没有交集；向量把猫那条排第一
+        val cosines = doubleArrayOf(0.72, 0.31)
+        val out = MemoryRecall.search(entries, "家里的宠物", today, cosines)
+        assertEquals(listOf("她养了一只叫小白的猫"), out.map { it.text })
+    }
+
+    @Test
+    fun `余弦底闸踢掉低于阈值但词法命中的条目`() {
+        val entries = listOf(
+            e("2026-10-18", "用户喜欢喝拿铁咖啡"),
+            e("2026-10-14", "用户聊过咖啡拉花教程"),
+        )
+        // e2 词法命中"咖啡"但余弦 0.2 < 0.5 → 整条踢掉
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, doubleArrayOf(0.9, 0.2))
+        assertEquals(listOf("用户喜欢喝拿铁咖啡"), out.map { it.text })
+    }
+
+    @Test
+    fun `无向量NaN放行不被底闸误杀`() {
+        val entries = listOf(
+            e("2026-10-18", "用户喜欢喝拿铁咖啡"),
+            e("2026-10-14", "用户聊过咖啡拉花教程"),
+        )
+        // NaN = 刚写入还没嵌好 → 只按词法排名，两条都放行
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, doubleArrayOf(Double.NaN, Double.NaN))
+        assertEquals(2, out.size)
+    }
+
+    @Test
+    fun `同文本多日只保留最新一条`() {
+        val entries = listOf(
+            e("2026-10-18", "项目上线了"),
+            e("2026-10-15", "项目上线了"),
+            e("2026-10-14", "项目上线了"),
+        )
+        val out = MemoryRecall.search(entries, "项目上线", today, cosines = null)
+        assertEquals(1, out.size)
+        assertEquals("2026-10-18", out.first().date.toString())
+    }
+
+    @Test
+    fun `窗口外条目不参与检索`() {
+        val entries = listOf(
+            e("2026-10-10", "用户喜欢喝拿铁咖啡"), // 早于 8 天窗口
+        )
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, cosines = null)
+        assertTrue(out.isEmpty())
+    }
+
+    @Test
+    fun `合成查询为空时返回空`() {
+        val entries = listOf(e("2026-10-18", "用户喜欢喝拿铁咖啡"))
+        assertTrue(MemoryRecall.search(entries, "", today, cosines = null).isEmpty())
+        assertTrue(MemoryRecall.search(entries, "   ", today, cosines = null).isEmpty())
+        assertTrue(MemoryRecall.search(emptyList(), "拿铁咖啡", today, cosines = null).isEmpty())
+    }
+
+    @Test
+    fun `cosines长度不匹配时回退纯词法`() {
+        val entries = listOf(
+            e("2026-10-18", "用户喜欢喝拿铁咖啡"),
+            e("2026-10-17", "用户在学吉他"),
+        )
+        // 长度错 → 视为无向量，词法命中的照常返回
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, doubleArrayOf(0.9))
+        assertEquals(listOf("用户喜欢喝拿铁咖啡"), out.map { it.text })
+    }
+
+    @Test
+    fun `topk上限为3`() {
+        val entries = (14..17L).map { d ->
+            e("2026-10-%02d".format(d), "用户喜欢喝拿铁咖啡$d")
+        }
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, cosines = null)
+        assertEquals(3, out.size)
+    }
+}

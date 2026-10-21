@@ -80,6 +80,8 @@ data class Settings(
     val webServerLocalhostOnly: Boolean = false,
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val sponsorAlertDismissedAt: Int = 0,
+    // /recall.md 短期召回的向量检索开关：打开后嵌入模型与词表会在首次使用时下载到 filesDir
+    val vectorRecallEnabled: Boolean = false,
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储

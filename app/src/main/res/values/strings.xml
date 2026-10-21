@@ -102,6 +102,12 @@
   <string name="assistant_page_quick_messages">Quick Messages</string>
   <string name="assistant_page_recent_chats">Reference Recent Chats</string>
   <string name="assistant_page_recent_chats_desc">When enabled, allows the assistant to search past conversations for relevant information</string>
+  <string name="assistant_page_memory_vector">Vector Recall</string>
+  <string name="assistant_page_memory_vector_desc">Semantic search over recall entries with an on-device embedding model, fused with keyword search (RRF). The model (~24MB) is downloaded on first use</string>
+  <string name="assistant_page_memory_vector_preparing">Preparing embedding model…</string>
+  <string name="assistant_page_memory_vector_downloading">Downloading embedding model %d%%</string>
+  <string name="assistant_page_memory_vector_ready">Embedding model ready</string>
+  <string name="assistant_page_memory_vector_failed">Failed to prepare embedding model: %s</string>
   <string name="assistant_page_regex_affecting_scopes">Affecting Scopes:</string>
   <string name="assistant_page_regex_desc">Define regex patterns to transform messages before sending/receiving</string>
   <string name="assistant_page_regex_find_regex">Find Regex</string>

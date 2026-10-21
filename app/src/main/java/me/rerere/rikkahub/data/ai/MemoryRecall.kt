@@ -18,6 +18,10 @@ private const val RECALL_MAX_ENTRIES = 200
 private const val RECALL_TOP_K = 3
 private const val RECALL_MIN_HOOKS = 1.0
 
+// 向量融合：词法名次与余弦名次的 RRF（k=60，只吃名次不吃分数）；余弦底闸 0.5（omemo 网关在同模型上实测校准）
+private const val RRF_K = 60.0
+private const val RECALL_MIN_COSINE = 0.5
+
 /** recall 库里的一个条目 */
 data class RecallEntry(
     val date: LocalDate,
@@ -69,41 +73,81 @@ object MemoryRecall {
      * 只召回 [RECALL_AFTER_DAYS] 天前到 [RECALL_KEEP_DAYS] 天前的条目：更近的还在上下文和日记里，
      * 召回会重复；更旧的已经滚出窗口。
      *
-     * 门槛和排序分开：
-     * - 门槛 = 命中的实词钩子权重和，至少 1.0（即命中一个实词）才注入。虚词命中不算相关性。
-     * - 排序 = 命中权重和 × 新鲜度 × 重复度。
-     *
-     * 门槛不做 query 长度归一化：同一轮里比较的是不同条目，query 相同，归一化不影响排序；
-     * 而一旦归一化，阈值就随 query 长短漂移，实测会把"杭州出差"这类明显相关的条目压到阈值以下。
+     * 两路检索，RRF 融合（只吃名次不吃分数，单路挂掉自动退化为另一路；词法单路时与纯词法排序逐位一致）：
+     * - 词法路：命中的实词钩子权重和 ≥ [RECALL_MIN_HOOKS] 才进排名，按命中权重和 × 新鲜度 × 重复度排序。
+     *   门槛不做 query 长度归一化：同一轮里比较的是不同条目，query 相同，归一化不影响排序；
+     *   而一旦归一化，阈值就随 query 长短漂移，实测会把"杭州出差"这类明显相关的条目压到阈值以下。
+     * - 向量路：[cosines] 与 [entries] 对齐，候选按余弦降序排名；query 一个实词钩子都没有时也能命中语义相关的条目。
+     * - 余弦底闸：有向量且低于 [RECALL_MIN_COSINE] 的整条踢掉；没有向量的条目放行（刚写入还没来得及嵌）。
      */
-    fun search(entries: List<RecallEntry>, query: String, today: LocalDate): List<RecallEntry> {
+    fun search(
+        entries: List<RecallEntry>,
+        query: String,
+        today: LocalDate,
+        cosines: DoubleArray? = null,
+    ): List<RecallEntry> {
         if (entries.isEmpty() || query.isBlank()) return emptyList()
         val newest = today.minusDays(RECALL_AFTER_DAYS)
         val oldest = today.minusDays(RECALL_KEEP_DAYS)
+        val windowed = entries.filter { !it.date.isBefore(oldest) && !it.date.isAfter(newest) }
+        if (windowed.isEmpty()) return emptyList()
+
         // 只用实词钩子打分：单字和含停用字的 gram 不足以证明相关
         val queryHooks = tokenize(query).filterValues { it >= TOKEN_WEIGHT }
-        if (queryHooks.isEmpty()) return emptyList()
-
-        val windowed = entries.filter { !it.date.isBefore(oldest) && !it.date.isAfter(newest) }
         val counts = windowed.groupingBy { it.text }.eachCount()
-        return windowed
+        val candidates = windowed
             .groupBy { it.text }
             .values
             .mapNotNull { group -> group.maxByOrNull { it.date } }
-            .map { entry ->
-                val entryTerms = tokenize(entry.text)
-                // 命中权重和：Map 不是 Iterable，直接 sumOf 编译不过
-                val hit = queryHooks.keys.fold(0.0) { acc, term -> acc + if (term in entryTerms) TOKEN_WEIGHT else 0.0 }
-                // 距召回期起点几天，0 是最近的可召回日
-                val age = ChronoUnit.DAYS.between(entry.date, newest).coerceIn(0, RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
-                val recency = 1.0 - 0.3 * age / (RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
-                val repeat = 1.0 + 0.2 * minOf((counts[entry.text] ?: 1) - 1, 4)
-                Scored(entry, hit, hit * recency * repeat)
+
+        // 余弦按文本对齐：同文本同向量，去重候选直接查表
+        val cosByText = if (cosines != null && cosines.size == entries.size) {
+            HashMap<String, Double>(entries.size * 2).apply {
+                entries.forEachIndexed { i, entry -> if (!cosines[i].isNaN()) put(entry.text, cosines[i]) }
             }
-            .filter { it.hit >= RECALL_MIN_HOOKS }
-            .sortedByDescending { it.score }
+        } else {
+            null
+        }
+
+        val lexicalRanked = if (queryHooks.isEmpty()) {
+            emptyList()
+        } else {
+            candidates
+                .map { entry ->
+                    val entryTerms = tokenize(entry.text)
+                    // 命中权重和：Map 不是 Iterable，直接 sumOf 编译不过
+                    val hit = queryHooks.keys.fold(0.0) { acc, term -> acc + if (term in entryTerms) TOKEN_WEIGHT else 0.0 }
+                    // 距召回期起点几天，0 是最近的可召回日
+                    val age = ChronoUnit.DAYS.between(entry.date, newest).coerceIn(0, RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
+                    val recency = 1.0 - 0.3 * age / (RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
+                    val repeat = 1.0 + 0.2 * minOf((counts[entry.text] ?: 1) - 1, 4)
+                    Scored(entry, hit, hit * recency * repeat)
+                }
+                .filter { it.hit >= RECALL_MIN_HOOKS }
+                .sortedByDescending { it.score }
+        }
+
+        val vectorRanked = cosByText
+            ?.let { map ->
+                candidates.mapNotNull { entry -> map[entry.text]?.let { entry to it } }
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+            }
+            .orEmpty()
+
+        val rrfScores = HashMap<RecallEntry, Double>()
+        lexicalRanked.forEachIndexed { rank, scored ->
+            rrfScores.merge(scored.entry, 1.0 / (RRF_K + rank + 1), Double::plus)
+        }
+        vectorRanked.forEachIndexed { rank, entry ->
+            rrfScores.merge(entry, 1.0 / (RRF_K + rank + 1), Double::plus)
+        }
+
+        return rrfScores.entries
+            .filter { (entry, _) -> cosByText?.get(entry.text)?.let { it >= RECALL_MIN_COSINE } ?: true }
+            .sortedByDescending { it.value }
             .take(RECALL_TOP_K)
-            .map { it.entry }
+            .map { it.key }
             .sortedByDescending { it.date }
     }
 
@@ -115,6 +159,7 @@ object MemoryRecall {
         repository: MemoryRepository,
         memoryId: String,
         conversation: Conversation,
+        vector: RecallVector? = null,
     ): List<RecallEntry> {
         val file = repository.getFile(memoryId, RECALL_PATH) ?: return emptyList()
         val query = conversation.currentMessages
@@ -122,7 +167,12 @@ object MemoryRecall {
             ?.toText()
             .orEmpty()
         if (query.isBlank()) return emptyList()
-        return search(parse(file.content), query.take(2000), LocalDate.now())
+        val entries = parse(file.content)
+        if (entries.isEmpty()) return emptyList()
+        val truncated = query.take(2000)
+        // 向量没就绪时返回 null，整轮退回词法检索——首开预嵌完成前不阻塞、不报错
+        val cosines = vector?.cosines(memoryId, truncated, entries.map { it.text })
+        return search(entries, truncated, LocalDate.now(), cosines)
     }
 
     /** 做梦整理结束后调用：把窗口外、超上限的条目裁掉 */

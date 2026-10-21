@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.MemoryConsolidationStatus
+import me.rerere.rikkahub.data.ai.OnnxEmbedder
+import me.rerere.rikkahub.data.ai.RecallVectorStore
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
@@ -36,6 +38,8 @@ class AssistantDetailVM(
     private val settingsStore: SettingsStore,
     private val memoryRepository: MemoryRepository,
     private val memoryConsolidationScheduler: MemoryConsolidationScheduler,
+    private val onnxEmbedder: OnnxEmbedder,
+    private val recallVectorStore: RecallVectorStore,
     private val filesManager: FilesManager,
     private val skillManager: SkillManager,
     private val workspaceRepository: WorkspaceRepository,
@@ -84,6 +88,9 @@ class AssistantDetailVM(
         .stateIn(
             scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = MemoryConsolidationStatus()
         )
+
+    /** /recall.md 向量检索的嵌入器状态：开关打开时 UI 据此显示下载进度/就绪/失败 */
+    val embedderState: StateFlow<OnnxEmbedder.State> = onnxEmbedder.state
 
     val providers = settingsStore
         .settingsFlow
@@ -197,6 +204,18 @@ class AssistantDetailVM(
     /** 整理所有待整理的对话，并把整个记忆库清理一遍 */
     fun organizeMemory() {
         memoryConsolidationScheduler.organize(memoryId)
+    }
+
+    /** 开关 /recall.md 向量检索；打开时后台准备嵌入器（缺模型就下载），就绪后预嵌当前召回库 */
+    fun setVectorRecall(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.update { it.copy(vectorRecallEnabled = enabled) }
+            if (!enabled) return@launch
+            val ok = onnxEmbedder.prepare()
+            if (ok) {
+                runCatching { recallVectorStore.syncAfterConsolidation(memoryId) }
+            }
+        }
     }
 
     fun deleteMemory(memory: MemoryFile) {

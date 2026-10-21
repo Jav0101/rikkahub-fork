@@ -54,6 +54,8 @@ val viewModelModule = module {
             filesManager = get(),
             skillManager = get(),
             workspaceRepository = get(),
+            onnxEmbedder = get(),
+            recallVectorStore = get(),
         )
     }
     viewModel<MemoryFileVM> {

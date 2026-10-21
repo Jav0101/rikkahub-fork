@@ -102,6 +102,12 @@
   <string name="assistant_page_quick_messages">快捷消息</string>
   <string name="assistant_page_recent_chats">参考历史聊天记录</string>
   <string name="assistant_page_recent_chats_desc">启用后，允许助手在过去的对话中搜索相关信息</string>
+  <string name="assistant_page_memory_vector">向量检索</string>
+  <string name="assistant_page_memory_vector_desc">用本地嵌入模型对召回条目做语义检索，与词法检索 RRF 融合；模型约 24MB，首次使用时下载</string>
+  <string name="assistant_page_memory_vector_preparing">正在准备嵌入模型…</string>
+  <string name="assistant_page_memory_vector_downloading">正在下载嵌入模型 %d%%</string>
+  <string name="assistant_page_memory_vector_ready">嵌入模型已就绪</string>
+  <string name="assistant_page_memory_vector_failed">嵌入模型准备失败：%s</string>
   <string name="assistant_page_regex_affecting_scopes">影响范围：</string>
   <string name="assistant_page_regex_desc">定义正则表达式模式，在发送/接收消息前对其进行转换</string>
   <string name="assistant_page_regex_find_regex">查找正则表达式</string>
