@@ -80,6 +80,12 @@ android {
             applicationIdSuffix = ".fork"
             optimization {
                 enable = true
+                keepRules {
+                    // 见 app/proguard-rules.pro：ORT 的 JNI 层按名字反射查找 Java 成员，
+                    // 缺 keep 会导致 sess.run() 里 native abort（JNI mid == null）
+                    includeDefault = true
+                    files.add(project.file("proguard-rules.pro"))
+                }
             }
             buildConfigField("String", "VERSION_NAME", "\"${android.defaultConfig.versionName}\"")
             buildConfigField("String", "VERSION_CODE", "\"${android.defaultConfig.versionCode}\"")
