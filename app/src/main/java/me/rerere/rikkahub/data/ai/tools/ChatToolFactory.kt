@@ -7,6 +7,7 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.RecallVectorStore
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.datastore.Settings
@@ -44,6 +45,7 @@ class ChatToolFactory(
     private val mcpManager: McpManager,
     private val skillManager: SkillManager,
     private val workspaceRepository: WorkspaceRepository,
+    private val recallVectorStore: RecallVectorStore,
 ) {
     suspend fun createTools(
         settings: Settings,
@@ -54,7 +56,15 @@ class ChatToolFactory(
         val workspaceTools = createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd)
         val tools = buildList {
             if (assistant.enableMemory) {
-                addAll(buildMemoryTools(memoryRepository, assistant.memoryId))
+                addAll(
+                    buildMemoryTools(memoryRepository, assistant.memoryId) {
+                        // 主对话里模型自己写了 /recall.md（用户说"更新记忆"）时补向量索引。
+                        // 后台整理走 MemoryConsolidator 自己的同步点，不经这条回调。
+                        if (settings.vectorRecallEnabled) {
+                            recallVectorStore.syncAfterConsolidation(assistant.memoryId)
+                        }
+                    }
+                )
             }
             if (shouldUseExternalWebSearch(assistant, model)) {
                 addAll(createSearchTools(settings))

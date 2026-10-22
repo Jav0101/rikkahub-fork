@@ -91,6 +91,7 @@ val appModule = module {
             mcpManager = get(),
             skillManager = get(),
             workspaceRepository = get(),
+            recallVectorStore = get(),
         )
     }
 

@@ -17,7 +17,8 @@ import kotlin.uuid.Uuid
 class MemoryConsolidatorTest {
     private val zone = TimeZone.UTC
 
-    private fun minute(minute: Int) = LocalDateTime(2026, 1, 1, 10, minute)
+    // minute 允许超过 59：长对话测试要用到几小时之后
+    private fun minute(minute: Int) = LocalDateTime(2026, 1, 1, 10 + minute / 60, minute % 60)
     private fun timeOf(minute: Int) = minute(minute).toInstant(zone).toEpochMilliseconds()
 
     private fun user(minute: Int, text: String = "user $minute") =
@@ -100,20 +101,23 @@ class MemoryConsolidatorTest {
     // 15 轮对话，第 n 轮的用户消息在第 2n-1 分钟
     private val longChat = (1..15).flatMap { turn -> listOf(user(turn * 2 - 1), assistant(turn * 2)) }
 
+    // 35 轮，超过一批 32 轮的上限
+    private val backlog = (1..35).flatMap { turn -> listOf(user(turn * 2 - 1), assistant(turn * 2)) }
+
     @Test
     fun `a backlog larger than one batch is worked through oldest first without skipping turns`() {
-        val first = pending(longChat, consolidatedAt = 0, updatedAt = timeOf(31))
+        val first = pending(backlog, consolidatedAt = 0, updatedAt = timeOf(71))
 
-        assertEquals(15, first.totalTurns)
-        assertEquals((0 until 12).map { it * 2 }, first.turns.map { it.position })
-        // 进度停在第 13 轮前面，没交给模型的 3 轮还在
-        assertEquals(timeOf(25) - 1, first.consolidatedThrough)
+        assertEquals(35, first.totalTurns)
+        assertEquals((0 until 32).map { it * 2 }, first.turns.map { it.position })
+        // 进度停在第 33 轮前面，没交给模型的 3 轮还在
+        assertEquals(timeOf(65) - 1, first.consolidatedThrough)
 
-        val second = pending(longChat, consolidatedAt = first.consolidatedThrough!!, updatedAt = timeOf(31))
+        val second = pending(backlog, consolidatedAt = first.consolidatedThrough!!, updatedAt = timeOf(71))
 
-        assertEquals(listOf(24, 26, 28), second.turns.map { it.position })
+        assertEquals(listOf(64, 66, 68), second.turns.map { it.position })
         assertEquals(3, second.totalTurns)
-        assertEquals(timeOf(31), second.consolidatedThrough)
+        assertEquals(timeOf(71), second.consolidatedThrough)
     }
 
     @Test
@@ -134,7 +138,8 @@ class MemoryConsolidatorTest {
 
         val first = pending(imported, consolidatedAt = start)
 
-        assertEquals(12, first.turns.size)
+        // 一批 32 轮的上限现在装得下全部 14 轮
+        assertEquals(14, first.turns.size)
         assertEquals(timeOf(5), first.consolidatedThrough)
         assertTrue(pending(imported, consolidatedAt = first.consolidatedThrough!!).turns.isEmpty())
     }

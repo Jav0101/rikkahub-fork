@@ -67,6 +67,18 @@ object MemoryRecall {
         return result.takeIf { it.trimEnd() != content.trimEnd() }
     }
 
+    // 行首的列表符号，以及模型可能自己写上的日期（带不带括号都认）
+    private val stampPrefixRegex = Regex("""^\s*[-*]?\s*(\(?\d{4}-\d{2}-\d{2}\)?)?\s*""")
+
+    /**
+     * 给要写进 /recall.md 的文本盖章：逐行剥掉行首的列表符号和模型自己写的日期，
+     * 统一改写成 "- (今天) 正文"。日期由此处决定，模型不再需要、也不应该自己推算时间。
+     */
+    fun stamp(content: String, today: LocalDate = LocalDate.now()): String = content.lineSequence()
+        .map { it.replaceFirst(stampPrefixRegex, "").trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString("\n") { "- ($today) $it" }
+
     /**
      * 用 [query]（她最新的发言）给条目打分。
      *

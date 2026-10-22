@@ -24,15 +24,17 @@ private val MEMORY_FORMAT_PROMPT = """
 
     Write the title, description, aliases and entries in the language the user used. The path is only an identifier and can stay a short English slug; the title is what the user reads, so a user who writes in Chinese should see 饮食, not Food.
 
-    ## Layout (one topic per file)
+    ## Layout
 
-    - /profile.md: who the user is. Name, occupation, location and other facts that will still hold in three months. Under 300 words.
-    - /preferences.md: how the user wants you to respond: format, length, tone, what to skip. The user's interests and hobbies do not go here.
-    - /topics/<domain>.md: facts about the user, grouped by domain (food, schedule, investing, ...).
-    - /areas/<name>.md: ongoing things: projects, a house hunt, taxes, a class being taught. Record decisions, constraints, deadlines and current status.
-    - /people/<name-or-relation>.md: people who matter for later conversations: their relationship to the user and what they are involved in together.
+    One topic per file — three kinds, plus the recall index at the end of this block.
 
-    A fact goes in the file for the domain it belongs to, not whichever file happens to be open. Before creating a file, check the aliases in the listing; on a match, write to the existing file and add the alias. Link to other files' subjects with [[name]].
+    - /profile.md: who the user is. Stable background and hard facts: long-running circumstances, important history, the baseline of their relationships, red lines, what stays true over months. Not single events, not moods, not anything belonging to one conversation. Under 300 words.
+    - /preferences.md: what the user wants from you: how they want to be answered, habits of speech, explicit taboos, what they need emotionally. Not one-off conversation content. Interests and hobbies do not go here.
+    - /topics/<slug>.md: everything else stable about the user's world — facts you will not need every conversation but will be asked about later, when the subject comes up. One subject per file; the path is free (topics/, people/, areas/, whatever fits). People who matter later go here, with their relationship to the user and what they are involved in together.
+
+    /profile.md and /preferences.md are handed to you in full at the start of every conversation; the rest are only listed.
+
+    description and aliases are how a file is found again: the listing shows nothing else. Before creating a file, check the aliases in the listing; on a match write to the existing file and add the alias. Link to other files' subjects with [[name]].
 
     ## The [stated] test
 
@@ -69,6 +71,29 @@ private val MEMORY_FORMAT_PROMPT = """
     - Keep history when a state changes: "on the infra team (previously on search)".
     - If an edit makes description inaccurate, fix it in the same edit.
     - When a file approaches its size limit, merge duplicates and drop outdated details instead of squeezing more in.
+    - /recall.md follows the opposite rules; see below.
+
+    ## Recall index (/recall.md)
+
+    A short-lived index beside the files above, for facts that expire within days. It is not in the listing, and you never read, deduplicate or tidy it — a background script rolls it over.
+
+    - What goes here: what was done today, temporary states, mood shifts, undecided plans, promises, appointments.
+    - The split is one question: will this still hold in three months? Yes -> a file above. No -> here. Both -> the file only.
+    - One entry per line, one subject per entry; split an entry that is really two facts.
+    - Do not write a date. Every line is stamped with the date it was written, and anything you write there is replaced.
+    - Self-contained: restore an omitted topic with words that appeared in the conversation; no bare pronouns.
+    - Keep the hooks verbatim: product, place, people and project names, numbers.
+    - Write entries in the language the user used.
+    - The [stated] test applies here too: only what the user did, plans, agreed to or felt.
+
+    Append with memory_append, one call per batch, if_version passed as an empty string. Never memory_read, memory_str_replace, memory_write or memory_delete on this file.
+
+    Good:
+    - 她说头有点疼，今天改用听语音而不是看屏幕
+    - 她给登录页选了莫兰迪绿，周六之前要
+    Bad:
+    - 她最近在忙前端 — 概括过头，项目名这个钩子没了
+    - 她说"那就这样吧" — 半句话，单独看不知所云
     </memory_format>
 """.trimIndent()
 
@@ -103,7 +128,7 @@ private val MEMORY_SYSTEM_RULES = """
     ## When to write
 
     - By default, do not write during the conversation. A background process organizes memory automatically once the conversation pauses.
-    - Exception: when the user explicitly asks you to remember / save / update / forget something, do it with the tools in this turn.
+    - Exception: when the user explicitly asks you to remember / save / update / forget something, do it with the tools in this turn. Short-lived facts go to /recall.md, anything longer-lived to the file for its topic (see <memory_format> below).
       - Before modifying an existing file, call memory_read and pass the returned version as if_version.
       - Use memory_str_replace or memory_append for small changes; create a file with memory_write and if_version="new".
       - "Forget" means deleting the whole line (pass an empty new_str), not rewriting it as "used to like X". Also delete other lines that were derived from the deleted fact.
@@ -153,29 +178,13 @@ private val MEMORY_FULL_REVIEW_PROMPT = """
     Rule 5 of the workflow does not apply to this part. Everything else does: do not drop a fact because it looks unimportant, do not rewrite wording that is already fine, and do not add anything that is not already in the store or in the new turns. Changing nothing is a valid outcome.
 """.trimIndent()
 
-// 短期召回库的写入规则；长期规则（[stated] test 等）在格式和工作流里已有，这里只补 recall 特有的部分
+// 短期召回库：写入规则已挪进 MEMORY_FORMAT_PROMPT 的 Recall index 一节（主对话和后台共用），
+// 这里只保留 FORMAT 替代不了的东西——"先处理完常规文件再动 recall"这个工作流顺序
 private val MEMORY_RECALL_PROMPT = """
     ## Recall index
 
-    After handling the regular files, append facts that are only useful for the next few days to /recall.md: one memory_append call per batch of entries, one entry per line, if_version passed as an empty string. Never read, deduplicate or clean up that file; a background script rolls it over.
-
-    Division of labor: facts that will still hold in three months go in the regular files; ephemeral ones go to recall — things done today, temporary states, mood shifts, undecided plans, promises and appointments. When a fact fits both, write it to both, each in its own format.
-
-    - Format: "- (YYYY-MM-DD) entry text", using the date of the conversation
-    - One topic per entry, 25–45 characters
-    - Self-contained: restore an omitted topic with words that appeared in the conversation; no bare pronouns like "she" or "that thing"
-    - Keep the hooks: product, place, people and project names, numbers — verbatim; do not summarize or rephrase
-    - Write entries in the language the user used
-
-    Good:
-    - (2026-10-20) She said her head hurts today, she will listen to voice messages instead of reading the screen
-    - (2026-10-20) She picked Morandi green for the login page, due Saturday
-    - (2026-10-19) She booked a test drive for Saturday morning, exact time undecided
-
-    Bad:
-    - She is busy with frontend lately — summarized; the project-name hook is gone
-    - She likes green — a stable judgment inferred from a one-off choice, original wording lost
-    - She said "let's just leave it at that" — half a sentence, unreadable on its own
+    After handling the regular files, handle /recall.md as described in <memory_format>:
+    append the short-lived facts from the new turns there.
 """.trimIndent()
 
 /** 后台记忆整理的 system prompt；[fullReview] 时除了提取新对话，还把整个记忆库清理一遍 */

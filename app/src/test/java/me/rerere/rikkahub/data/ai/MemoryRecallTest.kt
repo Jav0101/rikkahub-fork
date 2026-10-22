@@ -109,4 +109,37 @@ class MemoryRecallTest {
         val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, cosines = null)
         assertEquals(3, out.size)
     }
+
+    @Test
+    fun `写进 recall 的行由系统盖章，模型写的日期被剥掉`() {
+        val stamped = MemoryRecall.stamp(
+            """
+                - (2026-10-19) 她说头有点疼
+
+                (2026-10-01) 她给登录页选了莫兰迪绿
+                2026-09-30 她订了周六试驾
+                她说要给妈妈买礼物
+            """.trimIndent(),
+            today,
+        )
+
+        assertEquals(
+            """
+                - (2026-10-20) 她说头有点疼
+                - (2026-10-20) 她给登录页选了莫兰迪绿
+                - (2026-10-20) 她订了周六试驾
+                - (2026-10-20) 她说要给妈妈买礼物
+            """.trimIndent(),
+            stamped,
+        )
+    }
+
+    @Test
+    fun `盖章后的行能被解析回盖章那天`() {
+        val parsed = MemoryRecall.parse(MemoryRecall.stamp("用户喜欢喝拿铁咖啡", today))
+
+        assertEquals(1, parsed.size)
+        assertEquals(today, parsed.single().date)
+        assertEquals("用户喜欢喝拿铁咖啡", parsed.single().text)
+    }
 }

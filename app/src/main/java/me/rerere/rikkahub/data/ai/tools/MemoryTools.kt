@@ -15,6 +15,8 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.MemoryRecall
+import me.rerere.rikkahub.data.ai.RECALL_PATH
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
@@ -41,10 +43,13 @@ private const val IF_VERSION_DESCRIPTION =
  * 记忆库的读写工具，[assistantId] 决定操作哪个记忆库（助手自己的或全局的）。
  *
  * 何时读、何时写由 system prompt 里的记忆片段约束，这里只描述每个工具本身。
+ *
+ * [onRecallWrite] 在写工具成功改动了 /recall.md 之后调用：主对话用它补向量索引。
  */
 fun buildMemoryTools(
     repository: MemoryRepository,
     assistantId: String,
+    onRecallWrite: suspend () -> Unit = {},
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
@@ -108,9 +113,11 @@ fun buildMemoryTools(
         execute = { args ->
             val path = args.string("path")
             val content = args.string("content")
-            guarded(content) {
-                repository.writeFile(assistantId, path, content, args.string("if_version"))
-            }.toToolOutput(path)
+            val result = guarded(content) {
+                repository.writeFile(assistantId, path, stampRecall(path, content), args.string("if_version"))
+            }
+            notifyRecallWrite(path, result, onRecallWrite)
+            result.toToolOutput(path)
         }
     ),
     Tool(
@@ -133,9 +140,17 @@ fun buildMemoryTools(
         execute = { args ->
             val path = args.string("path")
             val newStr = args.string("new_str")
-            guarded(newStr) {
-                repository.replaceInFile(assistantId, path, args.string("old_str"), newStr, args.string("if_version"))
-            }.toToolOutput(path)
+            val result = guarded(newStr) {
+                repository.replaceInFile(
+                    assistantId = assistantId,
+                    path = path,
+                    oldStr = args.string("old_str"),
+                    newStr = stampRecall(path, newStr),
+                    ifVersion = args.string("if_version"),
+                )
+            }
+            notifyRecallWrite(path, result, onRecallWrite)
+            result.toToolOutput(path)
         }
     ),
     Tool(
@@ -161,9 +176,16 @@ fun buildMemoryTools(
             val path = args.string("path")
             val content = args.string("content")
             if (content.isBlank()) error("content must not be blank")
-            guarded(content) {
-                repository.appendToFile(assistantId, path, content, args.string("if_version")?.takeIf { it.isNotBlank() })
-            }.toToolOutput(path)
+            val result = guarded(content) {
+                repository.appendToFile(
+                    assistantId = assistantId,
+                    path = path,
+                    line = stampRecall(path, content),
+                    ifVersion = args.string("if_version")?.takeIf { it.isNotBlank() },
+                )
+            }
+            notifyRecallWrite(path, result, onRecallWrite)
+            result.toToolOutput(path)
         }
     ),
     Tool(
@@ -180,7 +202,9 @@ fun buildMemoryTools(
         },
         execute = { args ->
             val path = args.string("path")
-            repository.deleteFile(assistantId, path, args.string("if_version")).toToolOutput(path)
+            val result = repository.deleteFile(assistantId, path, args.string("if_version"))
+            notifyRecallWrite(path, result, onRecallWrite)
+            result.toToolOutput(path)
         }
     ),
     Tool(
@@ -224,6 +248,17 @@ fun UIMessagePart.Tool.memoryWritePath(): String? {
 private fun stringSchema(description: String) = buildJsonObject {
     put("type", "string")
     put("description", description)
+}
+
+private fun isRecall(path: String): Boolean = MemoryFile.normalizePath(path) == RECALL_PATH
+
+/** /recall.md 的行首日期由系统盖章：模型写进来的日期一律剥掉，换成今天 */
+private fun stampRecall(path: String, content: String): String =
+    if (isRecall(path)) MemoryRecall.stamp(content) else content
+
+/** 写工具真的改动了 /recall.md 时通知调用方（冲突或被拒时不算） */
+private suspend fun notifyRecallWrite(path: String, result: MemoryWriteResult, onRecallWrite: suspend () -> Unit) {
+    if (result is MemoryWriteResult.Success && isRecall(path)) onRecallWrite()
 }
 
 private fun JsonElement.string(key: String): String =

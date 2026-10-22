@@ -50,7 +50,14 @@ private const val MAX_CONVERSATIONS_PER_RUN = 8
 
 // 找待整理的对话时最多读这么多个候选：每个都要把消息读出来，刚开启记忆时候选可能有几百个
 private const val MAX_SCANNED_CONVERSATIONS = 50
-private const val MAX_TURNS_PER_CONVERSATION = 12
+
+// 一次交给模型整理的轮次上限；积压超出这个数的留给下一次
+private const val MAX_TURNS_PER_CONVERSATION = 32
+
+// 第一次跟踪一个对话时往回看多远。这是"刚开记忆别把整段历史塞进去"的护栏，
+// 跟一次整理多少轮不是一回事，两者不联动。
+private const val INITIAL_LOOKBACK_TURNS = 12
+
 private const val MAX_TRANSCRIPT_LENGTH = 60_000
 private const val RECENT_CONTEXT_MESSAGES = 6
 private const val RECENT_CONTEXT_MESSAGE_LENGTH = 500
@@ -357,7 +364,7 @@ private fun memoryTurnsOf(messages: List<UIMessage>): List<MemoryTurn> {
 private val MemoryTurn.hasUserText: Boolean get() = userMessage.toText().isNotBlank()
 
 /**
- * 第一次跟踪一个对话时的整理进度：只回看最近 [MAX_TURNS_PER_CONVERSATION] 轮。
+ * 第一次跟踪一个对话时的整理进度：只回看最近 [INITIAL_LOOKBACK_TURNS] 轮。
  *
  * 助手后来才开启记忆，或者对话是导入的，都可能带着很长的历史，不该全部交给模型。
  * 只有这里会略过旧的轮次；进度定下来之后，它后面的内容都会被整理到。
@@ -366,7 +373,7 @@ internal fun initialMemoryProgress(
     messages: List<UIMessage>,
     timeZone: TimeZone = TimeZone.currentSystemDefault(),
 ): Long {
-    val first = memoryTurnsOf(messages).filter { it.hasUserText }.takeLast(MAX_TURNS_PER_CONVERSATION).firstOrNull()
+    val first = memoryTurnsOf(messages).filter { it.hasUserText }.takeLast(INITIAL_LOOKBACK_TURNS).firstOrNull()
         ?: return 0
     return first.userMessage.createdAt.toInstant(timeZone).toEpochMilliseconds() - 1
 }
