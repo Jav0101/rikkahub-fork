@@ -67,17 +67,50 @@ object MemoryRecall {
         return result.takeIf { it.trimEnd() != content.trimEnd() }
     }
 
-    // 行首的列表符号，以及模型可能自己写上的日期（带不带括号都认）
-    private val stampPrefixRegex = Regex("""^\s*[-*]?\s*(\(?\d{4}-\d{2}-\d{2}\)?)?\s*""")
+    /**
+     * 行首的列表符号，以及模型可能自己写上的日期。日期认这几种写法（带不带括号都行）：
+     * `2026-10-22`、`2026/10/22`、`2026.10.22`、`2026年10月22日`，后面跟冒号也一起吃掉。
+     *
+     * 只剥一次不够：模型会写成 "- (2026-10-22) 2026年10月22日：正文"，
+     * 所以交给 [stripStampPrefix] 反复剥到不再变化为止。
+     */
+    private val stampPrefixRegex =
+        Regex("""^\s*[-*+]?\s*(\(?\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?\)?)?\s*[：:]?\s*""")
+
+    // frontmatter 的键：模型偶尔把 /recall.md 当成普通记忆文件，带上 name/title/description/aliases。
+    // 这些行解析不出条目，而 [trim] 对解析不出的行是原样保留的，留着就是永久垃圾
+    private val stampHeaderRegex =
+        Regex("""^(name|title|description|aliases)\s*:.*$""", RegexOption.IGNORE_CASE)
 
     /**
-     * 给要写进 /recall.md 的文本盖章：逐行剥掉行首的列表符号和模型自己写的日期，
+     * 给要写进 /recall.md 的文本盖章：逐行丢掉文件头和模型自己写的日期，
      * 统一改写成 "- (今天) 正文"。日期由此处决定，模型不再需要、也不应该自己推算时间。
+     *
+     * 清洗放在这里而不是靠提示词：换什么模型、模型写得多歪，落盘的都是同一个形状。
+     * 整段被清空时返回空串，调用方应当拒绝这次写入，而不是写进一个空行。
      */
-    fun stamp(content: String, today: LocalDate = LocalDate.now()): String = content.lineSequence()
-        .map { it.replaceFirst(stampPrefixRegex, "").trim() }
-        .filter { it.isNotEmpty() }
-        .joinToString("\n") { "- ($today) $it" }
+    fun stamp(content: String, today: LocalDate = LocalDate.now()): String {
+        // 只有整段带着 frontmatter 定界符时才按文件头处理。否则一条以 "description: " 开头的
+        // 正文会被误当成文件头丢掉——宁可留下垃圾行（还能手动删），也不能悄悄吃掉一条记忆
+        val hasHeaderFence = content.lineSequence().any { line ->
+            val trimmed = line.trim()
+            trimmed.length >= 3 && trimmed.all { it == '-' }
+        }
+        return content.lineSequence()
+            .map { stripStampPrefix(it) }
+            .filter { it.isNotEmpty() && !(hasHeaderFence && stampHeaderRegex.matches(it)) }
+            .joinToString("\n") { "- ($today) $it" }
+    }
+
+    // 剥到不再变化为止：纯 "---" 会一步步秃成空串，正好当分隔行丢掉
+    private fun stripStampPrefix(line: String): String {
+        var rest = line.trim()
+        while (true) {
+            val next = rest.replaceFirst(stampPrefixRegex, "").trim()
+            if (next == rest || next.isEmpty()) return next
+            rest = next
+        }
+    }
 
     /**
      * 用 [query]（她最新的发言）给条目打分。

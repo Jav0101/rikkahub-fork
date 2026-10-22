@@ -142,4 +142,65 @@ class MemoryRecallTest {
         assertEquals(today, parsed.single().date)
         assertEquals("用户喜欢喝拿铁咖啡", parsed.single().text)
     }
+
+    @Test
+    fun `模型写歪的文件头被整段丢掉`() {
+        val stamped = MemoryRecall.stamp(
+            """
+                ---
+                name: recall
+                title: 短期记忆
+                description: 2026年10月22日的短期记录
+                aliases: []
+                ---
+                - 她给登录页选了莫兰迪绿
+            """.trimIndent(),
+            today,
+        )
+
+        assertEquals("- (2026-10-20) 她给登录页选了莫兰迪绿", stamped)
+    }
+
+    @Test
+    fun `中文斜杠点号日期和行内重复的日期都被剥掉`() {
+        val stamped = MemoryRecall.stamp(
+            """
+                - (2026-10-19) 2026年10月22日：聊到用户喜欢深红色
+                2026/10/21 她订了周六试驾
+                2026.10.18 她换了头像
+            """.trimIndent(),
+            today,
+        )
+
+        assertEquals(
+            """
+                - (2026-10-20) 聊到用户喜欢深红色
+                - (2026-10-20) 她订了周六试驾
+                - (2026-10-20) 她换了头像
+            """.trimIndent(),
+            stamped,
+        )
+    }
+
+    @Test
+    fun `只剩文件头时盖章结果为空`() {
+        val stamped = MemoryRecall.stamp(
+            """
+                ---
+                name: recall
+                aliases: []
+                ---
+            """.trimIndent(),
+            today,
+        )
+
+        assertEquals("", stamped)
+    }
+
+    @Test
+    fun `没有定界符时以 description 开头的正文不会被当成文件头丢掉`() {
+        val stamped = MemoryRecall.stamp("description: 她在写项目文档", today)
+
+        assertEquals("- (2026-10-20) description: 她在写项目文档", stamped)
+    }
 }

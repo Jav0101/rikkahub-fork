@@ -57,13 +57,18 @@ class ChatToolFactory(
         val tools = buildList {
             if (assistant.enableMemory) {
                 addAll(
-                    buildMemoryTools(memoryRepository, assistant.memoryId) {
-                        // 主对话里模型自己写了 /recall.md（用户说"更新记忆"）时补向量索引。
-                        // 后台整理走 MemoryConsolidator 自己的同步点，不经这条回调。
-                        if (settings.vectorRecallEnabled) {
-                            recallVectorStore.syncAfterConsolidation(assistant.memoryId)
-                        }
-                    }
+                    buildMemoryTools(
+                        repository = memoryRepository,
+                        assistantId = assistant.memoryId,
+                        writeHint = MEMORY_CHAT_WRITE_HINT,
+                        onRecallWrite = {
+                            // 主对话里模型自己写了 /recall.md（用户说"更新记忆"）时补向量索引。
+                            // 后台整理走 MemoryConsolidator 自己的同步点，不经这条回调。
+                            if (settings.vectorRecallEnabled) {
+                                recallVectorStore.syncAfterConsolidation(assistant.memoryId)
+                            }
+                        },
+                    )
                 )
             }
             if (shouldUseExternalWebSearch(assistant, model)) {

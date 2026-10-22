@@ -80,7 +80,7 @@ private val MEMORY_FORMAT_PROMPT = """
     - What goes here: what was done today, temporary states, mood shifts, undecided plans, promises, appointments.
     - The split is one question: will this still hold in three months? Yes -> a file above. No -> here. Both -> the file only.
     - One entry per line, one subject per entry; split an entry that is really two facts.
-    - Do not write a date. Every line is stamped with the date it was written, and anything you write there is replaced.
+    - Never write a date, anywhere in the entry; the system stamps each line itself.
     - Self-contained: restore an omitted topic with words that appeared in the conversation; no bare pronouns.
     - Keep the hooks verbatim: product, place, people and project names, numbers.
     - Write entries in the language the user used.

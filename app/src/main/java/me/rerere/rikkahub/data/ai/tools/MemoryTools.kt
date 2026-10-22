@@ -40,16 +40,31 @@ private const val IF_VERSION_DESCRIPTION =
     "The version returned by the most recent read or write of this file"
 
 /**
+ * 主对话里给写工具加上的限定句，见 [buildMemoryTools] 的 writeHint。
+ *
+ * 后台整理不能带这句——那边的任务本来就是主动写记忆。主对话的默认节奏是"对话期间不写，
+ * 停下来后由后台整理"，但总有模型无视 system prompt 里的软约束自己动手，所以这句挂在工具描述上：
+ * 模型对工具参数的注意力比隔着几千字 system prompt 高得多。
+ */
+const val MEMORY_CHAT_WRITE_HINT =
+    " Only use this when the user explicitly asked to remember, save, update or forget something."
+
+/**
  * 记忆库的读写工具，[assistantId] 决定操作哪个记忆库（助手自己的或全局的）。
  *
  * 何时读、何时写由 system prompt 里的记忆片段约束，这里只描述每个工具本身。
  *
  * [onRecallWrite] 在写工具成功改动了 /recall.md 之后调用：主对话用它补向量索引。
+ *
+ * [writeHint] 会附加到写工具的 description 上。主对话传 [MEMORY_CHAT_WRITE_HINT]，后台整理不传
+ * （那边的工作就是主动写记忆）。模型对工具描述的敏感度高于 system prompt，"别乱写"这句话
+ * 挂在工具上比写在提示词里管用。
  */
 fun buildMemoryTools(
     repository: MemoryRepository,
     assistantId: String,
     onRecallWrite: suspend () -> Unit = {},
+    writeHint: String = "",
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
@@ -99,7 +114,7 @@ fun buildMemoryTools(
         description = """
             Create a memory file or overwrite it entirely. content is the complete file; lines not included are removed.
             if_version: pass "new" for a new file, or the version returned by the most recent read or write of an existing file.
-        """.trimIndent(),
+        """.trimIndent() + writeHint,
         parameters = {
             InputSchema.Obj(
                 properties = buildJsonObject {
@@ -125,7 +140,7 @@ fun buildMemoryTools(
         description = """
             Replace the single occurrence of old_str in a memory file with new_str. An empty new_str deletes it.
             Rejected when old_str matches zero or several places.
-        """.trimIndent(),
+        """.trimIndent() + writeHint,
         parameters = {
             InputSchema.Obj(
                 properties = buildJsonObject {
@@ -155,7 +170,7 @@ fun buildMemoryTools(
     ),
     Tool(
         name = MemoryToolNames.APPEND,
-        description = "Append one line to the end of a memory file.",
+        description = "Append one line to the end of a memory file." + writeHint,
         parameters = {
             InputSchema.Obj(
                 properties = buildJsonObject {
@@ -219,7 +234,10 @@ fun buildMemoryTools(
         },
         execute = { args ->
             val prefix = (args.jsonObject["path_prefix"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val files = repository.getFiles(assistantId).filter { it.path.startsWith(prefix) }
+            // /recall.md 是只追加的召回索引：不进 memory_listing，模型也不需要读它。
+            // 文件还在库里，只是不通过工具暴露，免得列出来引诱模型去读
+            val files = repository.getFiles(assistantId)
+                .filter { it.path.startsWith(prefix) && !isRecall(it.path) }
             toolOutput {
                 put("files", buildJsonArray {
                     files.forEach { file ->
@@ -253,8 +271,14 @@ private fun stringSchema(description: String) = buildJsonObject {
 private fun isRecall(path: String): Boolean = MemoryFile.normalizePath(path) == RECALL_PATH
 
 /** /recall.md 的行首日期由系统盖章：模型写进来的日期一律剥掉，换成今天 */
-private fun stampRecall(path: String, content: String): String =
-    if (isRecall(path)) MemoryRecall.stamp(content) else content
+private fun stampRecall(path: String, content: String): String {
+    if (!isRecall(path)) return content
+    // 只写了个文件头、或者整行都是分隔符时清成了空串：报错让模型在同一轮里重试，
+    // 比默默写进一个空行好
+    return MemoryRecall.stamp(content).ifEmpty {
+        error("content has no entries once the file header and dates are removed")
+    }
+}
 
 /** 写工具真的改动了 /recall.md 时通知调用方（冲突或被拒时不算） */
 private suspend fun notifyRecallWrite(path: String, result: MemoryWriteResult, onRecallWrite: suspend () -> Unit) {
