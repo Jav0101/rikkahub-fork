@@ -305,8 +305,10 @@ internal fun backgroundTextGenerationParams(
     model: Model,
     sessionId: Uuid,
     reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
+    maxTokens: Int? = null,
 ): TextGenerationParams = TextGenerationParams(
     model = model,
+    maxTokens = maxTokens,
     reasoningLevel = reasoningLevel,
     customHeaders = model.customHeaders,
     customBody = model.customBodies,

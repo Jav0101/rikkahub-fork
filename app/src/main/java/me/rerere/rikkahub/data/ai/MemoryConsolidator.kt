@@ -14,6 +14,7 @@ import me.rerere.ai.agent.AgentRequest
 import me.rerere.ai.agent.StepRequest
 import me.rerere.ai.agent.runAgent
 import me.rerere.ai.core.MessageRole
+import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderManager
@@ -66,6 +67,10 @@ private const val ASSISTANT_MESSAGE_LENGTH = 2000
 
 // 更早的对话不再补整理：刚开启记忆或导入了一批旧对话时，不该把整段历史都交给模型
 private const val PENDING_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
+
+// 整理时每一步的输出上限（思考内容也算在输出里）：保险丝只在模型暴走时生效，
+// 正常整理一步用不到它的四分之一，快慢模型都无感
+private const val DREAM_MAX_OUTPUT_TOKENS = 8192
 
 /**
  * 后台记忆整理：把各个对话里上次整理之后新增的轮次交给一个只带记忆工具和对话查询工具的 agent，
@@ -185,8 +190,15 @@ class MemoryConsolidator(
             .filter { fullReview || it.name != MemoryToolNames.DELETE } +
             createMemoryConversationTools(conversationRepo, assistantIds)
         val systemPrompt = buildMemoryConsolidationPrompt(fullReview)
-        // 整次整理的每一步用同一个会话 ID，服务端才能命中前面几步的缓存
-        val params = backgroundTextGenerationParams(model, Uuid.random(), settings.fastModelReasoningLevel)
+        // 整次整理的每一步用同一个会话 ID，服务端才能命中前面几步的缓存。
+        // 思考档位钉死为"关"，不跟快速模型的设置漂移：整理是照抄改文件，不需要推理；
+        // 每步输出封顶，思考型模型想也想不出预算去
+        val params = backgroundTextGenerationParams(
+            model,
+            Uuid.random(),
+            ReasoningLevel.OFF,
+            maxTokens = DREAM_MAX_OUTPUT_TOKENS,
+        )
         val hooks = object : AgentHooks {
             override suspend fun prepareStep(messages: List<UIMessage>): StepRequest {
                 val system = (listOf(systemPrompt) + tools.map { it.systemPrompt(model, messages) })
@@ -219,7 +231,10 @@ class MemoryConsolidator(
             hooks = hooks,
         ).filterIsInstance<AgentEvent.Finished>().single()
         if (finished.reason == AgentFinishReason.StepLimitReached) {
-            Logging.log(TAG, "consolidate $memoryId: stopped after $MAX_STEPS steps")
+            // 步数用满基本等于模型在原地打转：按失败处理。不推进进度、不把这批标成已整理，
+            // 免得"烧完了钱、什么都没写、这批还被标成整理完"的静默丢记忆；失败会进调度器的
+            // failed 名单，自动重试被拦下，界面上能看到这次失败
+            error("Consolidation stopped after $MAX_STEPS steps without finishing; the turns are still pending.")
         }
 
         // 生成中途失败会抛出，走不到这里：进度不推进，下次连同新的轮次一起重试

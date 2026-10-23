@@ -15,11 +15,15 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import me.rerere.common.android.Logging
 import me.rerere.rikkahub.data.model.Conversation
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
+
+private const val TAG = "MemoryConsolidationScheduler"
 
 /** 一个对话里还没整理进记忆库 [memoryId] 的轮数 */
 data class PendingMemoryConversation(
@@ -118,6 +122,9 @@ class MemoryConsolidationScheduler(
     private val isAppVisible: () -> Boolean = { true },
     private val idleDelay: Duration = 2.minutes,
     private val maxPendingTurns: Int = 6,
+    // 一次整理（自动或手动）的总时长上限：只防连接挂死这类故障，正常整理碰不到它。
+    // 超时不是失败重试的开关：已推进的进度都在数据库里，没整理完的轮次保持待整理
+    private val runTimeout: Duration = 20.minutes,
 ) {
     private val lock = Any()
 
@@ -232,19 +239,31 @@ class MemoryConsolidationScheduler(
         val hold = keepAlive.acquire()
         try {
             var fullReview = manual
-            while (true) {
-                val pass = runOnce(memoryId, pendingOf(memoryId, manual).keys, fullReview)
-                if (pass != null) run = run?.let { it + pass } ?: pass
-                if (pass?.error != null) break
-                // 有对话可能因为超出长度预算被留到下一次，从数据库里再找一遍
-                val automaticLeft = mergePending(memoryId, worker.findPending(memoryId))
-                // 一批没推进任何对话（进度写不进数据库）就停下，否则同一批会一直被交给模型
-                val advanced = pass?.advancedConversations.orEmpty().isNotEmpty()
-                if (!manual || !advanced || pendingOf(memoryId, manual).isEmpty()) {
-                    if (automaticLeft) restartTimer(memoryId)
-                    break
+            val finishedAll = withTimeoutOrNull(runTimeout) {
+                while (true) {
+                    val pass = runOnce(memoryId, pendingOf(memoryId, manual).keys, fullReview)
+                    if (pass != null) run = run?.let { it + pass } ?: pass
+                    if (pass?.error != null) break
+                    // 有对话可能因为超出长度预算被留到下一次，从数据库里再找一遍
+                    val automaticLeft = mergePending(memoryId, worker.findPending(memoryId))
+                    // 一批没推进任何对话（进度写不进数据库）就停下，否则同一批会一直被交给模型
+                    val advanced = pass?.advancedConversations.orEmpty().isNotEmpty()
+                    if (!manual || !advanced || pendingOf(memoryId, manual).isEmpty()) {
+                        if (automaticLeft) restartTimer(memoryId)
+                        break
+                    }
+                    fullReview = false
                 }
-                fullReview = false
+            } != null
+            if (!finishedAll) {
+                Logging.log(TAG, "consolidate $memoryId: timed out after $runTimeout")
+                run = run?.copy(error = "Organizing timed out after $runTimeout")
+                    ?: MemoryConsolidationRun(
+                        memoryId = memoryId,
+                        finishedAt = System.currentTimeMillis(),
+                        fullReview = manual,
+                        error = "Organizing timed out after $runTimeout",
+                    )
             }
         } finally {
             hold.close()
