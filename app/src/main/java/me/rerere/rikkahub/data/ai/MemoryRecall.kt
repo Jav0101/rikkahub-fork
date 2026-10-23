@@ -9,10 +9,14 @@ import java.time.temporal.ChronoUnit
 // /recall.md：做梦整理时追加、每轮对话前检索的短期召回库
 const val RECALL_PATH = "/recall.md"
 
-// 条目保留 8 天，超 200 条挤最旧；最近 2 天不召回——那几天的内容还在当前上下文和她的日记里
-private const val RECALL_KEEP_DAYS = 8L
+// 条目保留 16 天，超 240 条挤最旧；最近 2 天不召回——那几天的内容还在当前上下文和她的日记里，
+// 所以实际可召回跨度是 14 天
+private const val RECALL_KEEP_DAYS = 16L
 private const val RECALL_AFTER_DAYS = 2L
-private const val RECALL_MAX_ENTRIES = 200
+private const val RECALL_MAX_ENTRIES = 240
+
+// 用户消息超过这个字数就整轮跳过召回：长消息多是转发文章或指令，召回帮不上忙，向量也发挥不好
+private const val RECALL_MAX_QUERY_CHARS = 150
 
 // 每轮最多注入 3 条；命中的实词钩子不足一个的不注入，宁缺毋滥
 private const val RECALL_TOP_K = 3
@@ -43,7 +47,7 @@ object MemoryRecall {
     }.toList()
 
     /**
-     * 滚动清理：丢掉 8 天前的条目，超过上限时挤掉最旧的。
+     * 滚动清理：丢掉 16 天前的条目，超过上限时挤掉最旧的。
      * frontmatter 和没解析出来的行原样保留。返回 null 表示无需改写。
      */
     fun trim(content: String, today: LocalDate): String? {
@@ -111,6 +115,10 @@ object MemoryRecall {
             rest = next
         }
     }
+
+    /** 空消息和超过 [RECALL_MAX_QUERY_CHARS] 的长消息不召回 */
+    fun shouldRecall(query: String): Boolean =
+        query.isNotBlank() && query.length <= RECALL_MAX_QUERY_CHARS
 
     /**
      * 用 [query]（她最新的发言）给条目打分。
@@ -211,7 +219,8 @@ object MemoryRecall {
             .lastOrNull { it.role == MessageRole.USER && !it.isSynthetic }
             ?.toText()
             .orEmpty()
-        if (query.isBlank()) return emptyList()
+        // 空消息和长消息（多为转发文章或指令）整轮跳过召回；放在这里连向量推理都不做
+        if (!shouldRecall(query)) return emptyList()
         val entries = parse(file.content)
         if (entries.isEmpty()) return emptyList()
         val truncated = query.take(2000)

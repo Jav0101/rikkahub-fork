@@ -162,6 +162,8 @@ private val SAMPLE = Settings(
     webServerLocalhostOnly = true,
     backupReminderConfig = BackupReminderConfig(enabled = true),
     sponsorAlertDismissedAt = 7,
+    recallEnabled = false,
+    vectorRecallEnabled = true,
 )
 
 private val STORED_KEYS = setOf(
@@ -213,4 +215,6 @@ private val STORED_KEYS = setOf(
     "quick_messages",
     "backup_reminder_config",
     "sponsor_alert_dismissed_at",
+    "recall_enabled",
+    "vector_recall_enabled",
 )

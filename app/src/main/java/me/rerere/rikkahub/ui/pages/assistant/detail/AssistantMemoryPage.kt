@@ -157,9 +157,11 @@ fun AssistantMemoryPage(id: String) {
 
                     MemoryTab.SETTINGS -> MemorySettingsTab(
                         assistant = assistant,
+                        recallEnabled = settings.recallEnabled,
                         vectorRecallEnabled = settings.vectorRecallEnabled,
                         embedderState = embedderState,
                         onUpdateAssistant = { vm.update(it) },
+                        onRecallChange = { vm.setRecallEnabled(it) },
                         onVectorRecallChange = { vm.setVectorRecall(it) },
                     )
                 }
@@ -171,9 +173,11 @@ fun AssistantMemoryPage(id: String) {
 @Composable
 private fun MemorySettingsTab(
     assistant: Assistant,
+    recallEnabled: Boolean,
     vectorRecallEnabled: Boolean,
     embedderState: OnnxEmbedder.State,
     onUpdateAssistant: (Assistant) -> Unit,
+    onRecallChange: (Boolean) -> Unit,
     onVectorRecallChange: (Boolean) -> Unit,
 ) {
     var showTimeReminderIntervalDialog by remember(assistant.id) { mutableStateOf(false) }
@@ -275,12 +279,22 @@ private fun MemorySettingsTab(
                 headlineContent = { Text(stringResource(R.string.assistant_page_recent_chats)) },
             )
             switchItem(
-                checked = vectorRecallEnabled,
-                onCheckedChange = onVectorRecallChange,
+                checked = recallEnabled,
+                onCheckedChange = onRecallChange,
                 enabled = assistant.enableMemory,
-                supportingContent = { Text(vectorRecallStatusText(vectorRecallEnabled, embedderState)) },
-                headlineContent = { Text(stringResource(R.string.assistant_page_memory_vector)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_memory_recall_desc)) },
+                headlineContent = { Text(stringResource(R.string.assistant_page_memory_recall)) },
             )
+            // 向量检索是召回的加强项：召回关掉时整块折叠，免得看着像还在生效
+            if (recallEnabled) {
+                switchItem(
+                    checked = vectorRecallEnabled,
+                    onCheckedChange = onVectorRecallChange,
+                    enabled = assistant.enableMemory,
+                    supportingContent = { Text(vectorRecallStatusText(vectorRecallEnabled, embedderState)) },
+                    headlineContent = { Text(stringResource(R.string.assistant_page_memory_vector)) },
+                )
+            }
         }
 
         CardGroup {

@@ -114,7 +114,7 @@ class ChatRequestFactory(
             conversationSystemPrompt = conversation.customSystemPrompt,
             workspaceCwd = conversation.workspaceCwd,
             memories = if (assistant.enableMemory) memoryRepository.getFiles(assistant.memoryId) else emptyList(),
-            recallEntries = if (assistant.enableMemory) {
+            recallEntries = if (assistant.enableMemory && settings.recallEnabled) {
                 // 向量检索开关打开才走 RRF 融合；否则传 null 走纯词法
                 val vector = if (settings.vectorRecallEnabled) recallVector else null
                 MemoryRecall.searchForConversation(memoryRepository, assistant.memoryId, conversation, vector)

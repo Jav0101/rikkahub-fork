@@ -147,6 +147,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
 
         // 赞助提醒
         plain(SPONSOR_ALERT_DISMISSED_AT, Settings::sponsorAlertDismissedAt) { copy(sponsorAlertDismissedAt = it) },
+
+        // 短期召回
+        plain(RECALL_ENABLED, Settings::recallEnabled) { copy(recallEnabled = it) },
+        plain(VECTOR_RECALL_ENABLED, Settings::vectorRecallEnabled) { copy(vectorRecallEnabled = it) },
     )
 }
 

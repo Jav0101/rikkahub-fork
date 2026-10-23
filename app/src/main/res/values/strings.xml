@@ -102,6 +102,8 @@
   <string name="assistant_page_quick_messages">Quick Messages</string>
   <string name="assistant_page_recent_chats">Reference Recent Chats</string>
   <string name="assistant_page_recent_chats_desc">When enabled, allows the assistant to search past conversations for relevant information</string>
+  <string name="assistant_page_memory_recall">Recall</string>
+  <string name="assistant_page_memory_recall_desc">Before each reply, retrieve short-lived memories related to what the user just said and hand them to the assistant</string>
   <string name="assistant_page_memory_vector">Vector Recall</string>
   <string name="assistant_page_memory_vector_desc">Semantic search over recall entries with an on-device embedding model, fused with keyword search (RRF). The model (~24MB) is downloaded on first use</string>
   <string name="assistant_page_memory_vector_preparing">Preparing embedding model…</string>

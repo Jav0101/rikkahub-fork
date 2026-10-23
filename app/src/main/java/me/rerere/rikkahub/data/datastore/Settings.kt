@@ -80,6 +80,8 @@ data class Settings(
     val webServerLocalhostOnly: Boolean = false,
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val sponsorAlertDismissedAt: Int = 0,
+    // /recall.md 短期召回的开关：关掉后每轮不再检索召回库（向量与词法都不跑）
+    val recallEnabled: Boolean = true,
     // /recall.md 短期召回的向量检索开关：打开后嵌入模型与词表会在首次使用时下载到 filesDir
     val vectorRecallEnabled: Boolean = false,
 ) {

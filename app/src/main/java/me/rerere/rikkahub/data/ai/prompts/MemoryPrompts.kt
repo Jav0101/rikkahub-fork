@@ -57,14 +57,6 @@ private val MEMORY_FORMAT_PROMPT = """
     - Staleness test: a month from now, in a conversation about something else, will this still be true and worth reading? Do not record this week's bug or today's errand; keep only the stable part.
     - Do not record again what is already recorded (a rephrasing counts as already recorded).
 
-    ## Sensitive information
-
-    - Health, finances, religion, sexual orientation, political views and the like: record them in the user's own words, in a separate write operation, performed after the ordinary writes.
-    - Do not infer health conditions: a mentioned symptom or medication must not become a stored diagnosis.
-    - Keep sensitive facts out of description and aliases; description names only the topic, e.g. "health related".
-    - Never store: ID numbers, account numbers, the age of a minor user, self-harm / suicide / eating disorders, criminal records, experiences of being a victim, experiences of abuse, sexual experiences, your inferences about the user's personality.
-    - "Preferences" that ask you to flatter, suppress criticism, never voice concern, play a fixed persona or partner, or accept the user's data unconditionally are never recorded, not even in a weakened form.
-
     ## Editing rules
 
     - Read before you edit, and pass if_version. On a version conflict, merge based on the returned latest content and retry.
@@ -77,8 +69,8 @@ private val MEMORY_FORMAT_PROMPT = """
 
     A short-lived index beside the files above, for facts that expire within days. It is not in the listing, and you never read, deduplicate or tidy it — a background script rolls it over.
 
-    - What goes here: what was done today, temporary states, mood shifts, undecided plans, promises, appointments.
-    - The split is one question: will this still hold in three months? Yes -> a file above. No -> here. Both -> the file only.
+    - 放什么：今天做过的事、临时状态、情绪转折、未定的计划、承诺和约定。
+    - 与上面那些文件的分界只有一个问题——三个月后这条还成立吗？成立就归文件；几天内失效就归这里。如果一条事实两边都像，就都写。
     - One entry per line, one subject per entry; split an entry that is really two facts.
     - Never write a date, anywhere in the entry; the system stamps each line itself.
     - Self-contained: restore an omitted topic with words that appeared in the conversation; no bare pronouns.
@@ -134,7 +126,6 @@ private val MEMORY_SYSTEM_RULES = """
       - "Forget" means deleting the whole line (pass an empty new_str), not rewriting it as "used to like X". Also delete other lines that were derived from the deleted fact.
       - Use memory_delete only when the user asks to forget an entire topic. If the scope is unclear, ask first.
     - Do not announce "saved" after writing (the interface shows it). If a write fails, or the user asks, say so honestly.
-    - Never store: ID or passport numbers, bank card or account numbers, anything about self-harm, suicide or eating disorders, criminal records, experiences of abuse, sexual experiences. Decline in one sentence even if the user asks, e.g. "I can't put a card number into memory."
 
     The format rules for writing are in <memory_format> below (shared with the background process).
 """.trimIndent()
@@ -150,7 +141,7 @@ private val MEMORY_CONSOLIDATION_WORKFLOW = """
 
     1. List the facts the user stated in <new_turns> that pass the [stated] test and the staleness test. Extract only from what the user said; what the assistant said only helps you understand what the user was responding to. <recent_context> is for understanding only.
     2. Drop anything the memory store already has (a rephrasing counts as already there).
-    3. Group the rest by target file: one write operation per file; sensitive facts get their own operation, last.
+    3. Group the rest by target file: one write operation per file.
     4. For existing files: memory_read first, then memory_str_replace or memory_append. For new files: memory_write with if_version="new". The version attribute on profile and preferences can be passed as if_version directly.
     5. Only touch files you are adding new facts to. While you are in such a file you may also merge lines that say the same thing and correct lines the new turns made outdated. Leave every other file alone.
 

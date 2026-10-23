@@ -218,6 +218,13 @@ class AssistantDetailVM(
         }
     }
 
+    /** 关掉后每轮不再检索 /recall.md（向量与词法都不跑）；向量索引的维护不受影响 */
+    fun setRecallEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.update { it.copy(recallEnabled = enabled) }
+        }
+    }
+
     fun deleteMemory(memory: MemoryFile) {
         viewModelScope.launch {
             memoryRepository.deleteFile(memoryIdOf(assistant.value), memory.path)

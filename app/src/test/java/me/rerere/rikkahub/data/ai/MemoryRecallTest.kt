@@ -76,10 +76,19 @@ class MemoryRecallTest {
     @Test
     fun `窗口外条目不参与检索`() {
         val entries = listOf(
-            e("2026-10-10", "用户喜欢喝拿铁咖啡"), // 早于 8 天窗口
+            e("2026-10-01", "用户喜欢喝拿铁咖啡"), // 早于 16 天保留窗口
         )
         val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, cosines = null)
         assertTrue(out.isEmpty())
+    }
+
+    @Test
+    fun `长消息整轮跳过召回`() {
+        assertEquals(true, MemoryRecall.shouldRecall("还想喝拿铁咖啡"))
+        assertEquals(false, MemoryRecall.shouldRecall(""))
+        assertEquals(false, MemoryRecall.shouldRecall("   "))
+        assertEquals(true, MemoryRecall.shouldRecall("字".repeat(150)))
+        assertEquals(false, MemoryRecall.shouldRecall("字".repeat(151)))
     }
 
     @Test

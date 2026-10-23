@@ -102,6 +102,8 @@
   <string name="assistant_page_quick_messages">快速訊息</string>
   <string name="assistant_page_recent_chats">參考歷史聊天記錄</string>
   <string name="assistant_page_recent_chats_desc">啟用時，允許助手搜尋過去的對話以獲取相關資訊</string>
+  <string name="assistant_page_memory_recall">短期召回</string>
+  <string name="assistant_page_memory_recall_desc">每輪回覆前，從短期記憶裡檢索與使用者剛才說的話相關的內容，交給助手參考</string>
   <string name="assistant_page_memory_vector">向量檢索</string>
   <string name="assistant_page_memory_vector_desc">用本機嵌入模型對召回條目做語義檢索，與詞法檢索 RRF 融合；模型約 24MB，首次使用時下載</string>
   <string name="assistant_page_memory_vector_preparing">正在準備嵌入模型…</string>
