@@ -133,8 +133,9 @@ class MemoryConsolidator(
             memoryRepository.getFile(memoryId, path)?.takeIf { it.content.isNotBlank() }
         }
         val diaryDate = diary?.let { MemoryFile.diaryDateOf(it.path) }
-        // 没有日记时，只有手动清理且记忆库里有东西才值得调用模型
-        if (diary == null && (!fullReview || files.none { !it.isDiary })) return null
+        // 没有可消化的日记就什么都不做。唯一那份日记正在整段注入上下文，它本身就是最新的记忆，
+        // 再让模型照着它重写一遍长期文件既浪费又可能写歪。等下一份日记出现，它才轮到被消化。
+        if (diary == null) return null
 
         val model = settings.consolidationModel(conversation = null, assistant = assistants.first())
             ?: error("No model available")

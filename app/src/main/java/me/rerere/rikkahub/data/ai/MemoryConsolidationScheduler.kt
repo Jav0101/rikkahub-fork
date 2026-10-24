@@ -191,7 +191,7 @@ class MemoryConsolidationScheduler(
         }
     }
 
-    /** 用户手动整理整个记忆库：先消化所有日记（包括今天的），再把记忆库清理一遍 */
+    /** 用户手动整理：把还能消化的日记全部消化掉（正在注入的最新一份除外），并顺手清理整个记忆库 */
     fun organize(memoryId: String) {
         // 查数据库要一会儿，先标成进行中，免得这期间连点几下排上好几次整理
         if (status.value[memoryId]?.running == true) return
