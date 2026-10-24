@@ -881,7 +881,8 @@ class ChatService(
             val result = if (existing == null) {
                 memoryRepository.writeFile(memoryId, path, text, MemoryRepository.NEW_FILE_VERSION)
             } else {
-                memoryRepository.appendToFile(memoryId, path, text, existing.version)
+                // 前面留一个空行：追加是纯文本拼接，不留空行两段摘要会连成一段
+                memoryRepository.appendToFile(memoryId, path, "\n$text", existing.version)
             }
             check(result is MemoryWriteResult.Success) { "failed to write $path: $result" }
         }
