@@ -1,12 +1,15 @@
 package me.rerere.rikkahub.data.ai.prompts
 
+import me.rerere.rikkahub.data.ai.RECALL_PATH
 import me.rerere.rikkahub.data.model.MemoryFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class MemoryPromptTest {
+    private val today = LocalDate.of(2026, 10, 23)
     private val profile = MemoryFile(MemoryFile.PROFILE_PATH, "- [stated] Name is Lin\n", updatedAt = 0)
     private val food = MemoryFile(
         path = "/topics/food.md",
@@ -21,12 +24,17 @@ class MemoryPromptTest {
         """.trimIndent(),
         updatedAt = 0,
     )
+    private val diary = MemoryFile(
+        path = MemoryFile.diaryPathOf(today.minusDays(1)),
+        content = "- 早上去了医院，下午回公司加班到十点\n- 说这周不想再聊搬家的事\n",
+        updatedAt = 0,
+    )
 
     private fun String.block(tag: String) = substringAfter("<$tag").substringAfter(">").substringBefore("</$tag>").trim()
 
     @Test
     fun `profile is injected in full with its version and other files only appear in the listing`() {
-        val prompt = buildMemoryPrompt(listOf(profile, food))
+        val prompt = buildMemoryPrompt(listOf(profile, food), today)
 
         assertTrue(prompt.contains("<profile version=\"${profile.version}\">"))
         assertEquals("- [stated] Name is Lin", prompt.block("profile"))
@@ -39,7 +47,7 @@ class MemoryPromptTest {
 
     @Test
     fun `missing files are shown as empty and creatable`() {
-        val prompt = buildMemoryPrompt(emptyList())
+        val prompt = buildMemoryPrompt(emptyList(), today)
 
         assertTrue(prompt.contains("<preferences version=\"new\">"))
         assertEquals("(empty)", prompt.block("preferences"))
@@ -47,38 +55,145 @@ class MemoryPromptTest {
     }
 
     @Test
-    fun `consolidation input carries the memory state and each conversation's new turns`() {
-        val input = buildMemoryConsolidationInput(
-            files = listOf(profile, food),
-            conversations = listOf(
-                MemoryConsolidationConversation(
-                    id = "c1",
-                    title = "Moving <to> \"Hangzhou\"",
-                    recentContext = "",
-                    newTurns = "[USER #4]: I moved to Hangzhou",
-                ),
-            ),
-        )
+    fun `the diary is injected in full`() {
+        val prompt = buildMemoryPrompt(listOf(profile, diary), today)
 
-        assertEquals("- [stated] Name is Lin", input.block("profile"))
-        assertTrue(input.block("memory_listing").startsWith("/topics/food.md"))
-        // 标题里的引号和尖括号不能破坏标签
-        assertTrue(input.contains("<conversation id=\"c1\" title=\"Moving  to   Hangzhou\">"))
-        assertEquals("(none)", input.block("recent_context"))
-        assertEquals("[USER #4]: I moved to Hangzhou", input.block("new_turns"))
+        assertTrue(prompt.contains("<diary date=\"2026-10-22\">"))
+        assertTrue(prompt.block("diary").contains("早上去了医院"))
     }
 
     @Test
-    fun `consolidation input says so when there is nothing new`() {
-        val input = buildMemoryConsolidationInput(files = listOf(profile), conversations = emptyList())
+    fun `only the newest diary is injected and no diary appears in the listing`() {
+        val todays = MemoryFile(MemoryFile.diaryPathOf(today), "- 今天的事\n", updatedAt = 0)
+        val older = MemoryFile(MemoryFile.diaryPathOf(today.minusDays(3)), "- 三天前的事\n", updatedAt = 0)
 
-        assertTrue(input.endsWith("(no new conversation turns)"))
+        val prompt = buildMemoryPrompt(listOf(diary, todays, older), today)
+
+        assertEquals(1, Regex("<diary ").findAll(prompt).count())
+        // 最新的一份就是当前上下文的对位：今天压缩完，今天的日记立刻接上被压缩掉的那段对话
+        assertTrue(prompt.contains("2026-10-23"))
+        assertTrue(prompt.contains("今天的事"))
+        assertFalse(prompt.contains("三天前的事"))
+        assertFalse(prompt.contains("早上去了医院"))
+        // 日记由压缩写入、后台整理消费，既不进清单也不通过工具读
+        assertFalse(prompt.block("memory_listing").contains("/diary/"))
+    }
+
+    @Test
+    fun `consolidation input carries the memory state and the diary being processed`() {
+        val input = buildMemoryConsolidationInput(files = listOf(profile, food), diary = diary)
+
+        assertEquals("- [stated] Name is Lin", input.block("profile"))
+        assertTrue(input.block("memory_listing").startsWith("/topics/food.md"))
+        assertTrue(input.contains("<diary date=\"2026-10-22\">"))
+        assertTrue(input.block("diary").contains("早上去了医院"))
+        // 对话原文不再进整理：压缩时已经写成日记了
         assertFalse(input.contains("<conversation"))
+        assertFalse(input.contains("<new_turns"))
+    }
+
+    @Test
+    fun `consolidation input says so when there is no diary`() {
+        val input = buildMemoryConsolidationInput(files = listOf(profile), diary = null)
+
+        assertTrue(input.endsWith("(no diary)"))
+        assertFalse(input.contains("<diary"))
     }
 
     @Test
     fun `whole-store tidying is only asked for in a full review`() {
         assertFalse(buildMemoryConsolidationPrompt(fullReview = false).contains("## Full review"))
         assertTrue(buildMemoryConsolidationPrompt(fullReview = true).contains("## Full review"))
+    }
+
+    @Test
+    fun `consolidation input never carries the recall index`() {
+        val recall = MemoryFile(
+            path = RECALL_PATH,
+            content = "- (2026-10-21) 她说头有点疼\n",
+            updatedAt = 0,
+        )
+
+        val input = buildMemoryConsolidationInput(files = listOf(profile, recall), diary = diary)
+
+        // 召回库只追加、不查重，整理时既不注入也不让模型读
+        assertFalse(input.contains("她说头有点疼"))
+        assertFalse(input.contains("<recall"))
+        assertFalse(input.block("memory_listing").contains(RECALL_PATH))
+    }
+
+    @Test
+    fun `the chat prompt carries no recall rules and no calibration`() {
+        val prompt = buildMemoryPrompt(listOf(profile), today)
+
+        // 主对话不写 recall，也不判断"什么时候该记"
+        assertFalse(prompt.contains("Recall index"))
+        assertFalse(prompt.contains("## 写前判断"))
+        assertFalse(prompt.contains("/recall.md"))
+        assertFalse(prompt.contains("conversation_search"))
+        // 它仍然知道怎么写文件
+        assertTrue(prompt.contains("## Where it goes"))
+        assertTrue(prompt.contains("## File structure"))
+        assertTrue(prompt.contains("## Only what the user said"))
+        assertTrue(prompt.contains("## Editing"))
+    }
+
+    @Test
+    fun `the chat prompt forbids writing on its own initiative and defers to the user`() {
+        val prompt = buildMemoryPrompt(listOf(profile), today)
+
+        assertTrue(prompt.contains("Never write on your own initiative"))
+        assertTrue(prompt.contains("the user's request wins"))
+    }
+
+    @Test
+    fun `the chat prompt says nothing the chat model cannot act on`() {
+        val prompt = buildMemoryPrompt(listOf(profile), today)
+
+        // 入口已经封死，就不在提示词里解释"那个入口不归你"
+        assertFalse(prompt.contains("background process"))
+        // 删除整个主题由用户在记忆页面手动做，模型手里没有这把刀
+        assertFalse(prompt.contains("Forget\" means"))
+        assertFalse(prompt.contains("withhold criticism"))
+        // "怎么用"整块已删
+        assertFalse(prompt.contains("How to apply"))
+    }
+
+    @Test
+    fun `the consolidation prompt carries the triage and the recall rules`() {
+        val prompt = buildMemoryConsolidationPrompt(fullReview = false)
+
+        assertTrue(prompt.contains("## 写前判断"))
+        assertTrue(prompt.contains("Recall index"))
+        assertTrue(prompt.contains("memory_append"))
+        assertTrue(prompt.contains("## Where it goes"))
+        // 只追加：不给它改写召回库的口子，后台的思考量才不会炸
+        assertTrue(prompt.contains("只追加"))
+        assertFalse(prompt.contains("memory_str_replace the old one"))
+        // conversation_search 暂时不对后台开放
+        assertFalse(prompt.contains("conversation_search"))
+    }
+
+    @Test
+    fun `the persona is only handed over when the assistant asks for it`() {
+        val prompt = buildMemoryConsolidationPrompt(fullReview = false)
+
+        assertFalse(prompt.contains("<assistant_persona>"))
+        assertFalse(buildMemoryConsolidationPrompt(fullReview = false, persona = "   ").contains("<assistant_persona>"))
+    }
+
+    @Test
+    fun `the persona block tells the organizer not to play the part`() {
+        val prompt = buildMemoryConsolidationPrompt(
+            fullReview = false,
+            persona = "你是林的朋友，说话简短。",
+        )
+
+        assertTrue(prompt.contains("<assistant_persona>"))
+        assertTrue(prompt.block("assistant_persona").contains("你是林的朋友"))
+        assertTrue(prompt.contains("Do not adopt this voice"))
+        assertTrue(prompt.contains("Record only the user's side"))
+        // 人设放在格式规则之前，免得压过规则
+        assertTrue(prompt.indexOf("<assistant_persona>") < prompt.indexOf("## Where it goes"))
     }
 }

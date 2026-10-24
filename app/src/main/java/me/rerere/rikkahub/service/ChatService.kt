@@ -77,6 +77,10 @@ import me.rerere.rikkahub.data.model.withoutConversationFields
 import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
+import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.repository.MemoryWriteResult
+import me.rerere.rikkahub.data.repository.memoryId
+import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.web.BadRequestException
 import me.rerere.rikkahub.web.NotFoundException
 import java.net.ConnectException
@@ -84,6 +88,7 @@ import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
+import java.time.LocalDate
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
@@ -101,6 +106,9 @@ enum class ChatErrorSolution {
     CheckFastModelSettings,
 }
 
+// 压缩后的检查点只剩这一行：正文已经进了当天的日记，这里再放一份就会让下一份摘要吞掉上一份
+private const val COMPRESSED_PLACEHOLDER = "[此处之前的对话已压缩，更早的内容在记忆里]"
+
 class ChatService(
     private val context: Application,
     private val appScope: AppScope,
@@ -114,6 +122,7 @@ class ChatService(
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
+    private val memoryRepository: MemoryRepository,
 ) {
     /** 一轮生成的结果 */
     private sealed interface TurnResult {
@@ -827,7 +836,8 @@ class ChatService(
             }) { context.getString(R.string.chat_page_compress_handle_pending_tools) }
 
             // 必须和对话用同一个模型、同一套请求组装，才能命中提示词缓存
-            val turn = requestFactory.createContext(settingsStore.awaitLoaded(), conversation)
+            val settings = settingsStore.awaitLoaded()
+            val turn = requestFactory.createContext(settings, conversation)
             val summary = requestFactory.generateCompressionSummary(
                 turn = turn,
                 messages = conversation.currentMessages.take(endIndex),
@@ -837,19 +847,44 @@ class ChatService(
                 ),
             )
 
+            // 压缩产物落到当天的日记里：后台整理读日记，不读对话原文。
+            // 先写日记再插检查点——写失败就整个失败，不会出现"摘要没了、指针还在"的窟窿。
+            val assistant = settings.getAssistantOf(conversation)
+            if (assistant.enableMemory) {
+                appendDiary(assistant.memoryId, LocalDate.now(), summary)
+            }
+
             // 原消息原样保留，摘要插在压缩范围的最后一条消息之后。摘要生成期间对话可能已变化，
             // 因此按节点定位插入到最新状态。
             session.update { latest ->
                 check(!session.isGenerating) { context.getString(R.string.chat_page_compress_blocked_generating) }
                 val updated = latest.insertContextCheckpoint(
                     afterNodeId = nodes[endIndex - 1].id,
-                    summary = summary,
+                    // 开了记忆：检查点只留一行指针，旧摘要已经进了日记，再让新摘要吞掉旧摘要的话，
+                    // 每天的日记会变成累积文本，整理时反复写同一条
+                    // 没开记忆：行为和原版一致，摘要正文就放在检查点里
+                    summary = if (assistant.enableMemory) COMPRESSED_PLACEHOLDER else summary,
                 ) ?: throw IllegalStateException(context.getString(R.string.chat_page_compress_conversation_changed))
                 updated.copy(chatSuggestions = emptyList())
             }
             session.flush()
         }
     }
+
+    /** 把一份压缩摘要追加进 [date] 那天的日记；一天里压缩多次就往后接 */
+    private suspend fun appendDiary(memoryId: String, date: LocalDate, summary: String) =
+        withContext(Dispatchers.IO) {
+            val path = MemoryFile.diaryPathOf(date)
+            val text = summary.trim()
+            check(text.isNotEmpty()) { "compression produced an empty summary" }
+            val existing = memoryRepository.getFile(memoryId, path)
+            val result = if (existing == null) {
+                memoryRepository.writeFile(memoryId, path, text, MemoryRepository.NEW_FILE_VERSION)
+            } else {
+                memoryRepository.appendToFile(memoryId, path, text, existing.version)
+            }
+            check(result is MemoryWriteResult.Success) { "failed to write $path: $result" }
+        }
 
     // ---- 聊天页配置 ----
 
@@ -1175,7 +1210,6 @@ class ChatService(
         // 新会话直接落库，打开时再从数据库加载
         val forkConversation = conversationStore.prepareWrite()(fork)
         conversationRepo.insertConversation(forkConversation)
-        memoryConsolidationScheduler.onConversationForked(forkConversation)
         return forkConversation
     }
 

@@ -1622,6 +1622,8 @@
   <string name="chat_input_reasoning_placeholder">Reasoning content</string>
   <string name="assistant_page_memory_auto_dream">Auto dream</string>
   <string name="assistant_page_memory_auto_dream_desc">Turn chats into memories in the background once they pause. When off, this only happens when you tap Dream now</string>
+  <string name="assistant_page_memory_persona">Use the character prompt</string>
+  <string name="assistant_page_memory_persona_desc">Hand the system prompt of this assistant to the background organizer, so it knows the relationship and what matters here. It is told not to play the part and not to record its own side</string>
   <string name="chat_message_usage_title">Usage</string>
   <string name="chat_message_usage_steps">%1$d steps</string>
   <string name="chat_message_usage_context_short">%1$s ctx</string>

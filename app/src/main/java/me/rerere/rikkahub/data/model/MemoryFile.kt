@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.model
 
 import me.rerere.rikkahub.data.skills.SkillFrontmatterParser
 import java.security.MessageDigest
+import java.time.LocalDate
 
 /**
  * 记忆库里的一个 Markdown 文件。
@@ -37,6 +38,14 @@ data class MemoryFile(
     /** 所在目录，根目录下的文件是 "/" */
     val directory: String get() = path.substringBeforeLast('/').ifEmpty { "/" }
 
+    /**
+     * 是不是一天的日记。日记不进清单、不直接给模型读写，只由压缩写入、由整理消费。
+     *
+     * 只认 /diary/YYYY-MM-DD.md：日记按日期排队，名字解析不出日期的那种留在库里当普通文件，
+     * 否则它既被工具藏起来、又永远排不上消化，等于凭空消失。
+     */
+    val isDiary: Boolean get() = diaryDateOf(path) != null
+
     /** 去掉目录和 .md 后缀的文件名 */
     val name: String get() = path.substringAfterLast('/').removeSuffix(".md")
 
@@ -60,8 +69,21 @@ data class MemoryFile(
     companion object {
         const val PROFILE_PATH = "/profile.md"
         const val PREFERENCES_PATH = "/preferences.md"
+
+        /** 日记所在目录，一天一个文件，文件名就是日期 */
+        const val DIARY_DIR = "/diary"
         const val MAX_BYTES = 48 * 1024
         private const val MAX_PATH_LENGTH = 128
+
+        /** 某一天的日记路径 */
+        fun diaryPathOf(date: LocalDate): String = "$DIARY_DIR/$date.md"
+
+        /** 日记路径对应的日期，不是日记时返回 null */
+        fun diaryDateOf(path: String): LocalDate? {
+            if (!path.startsWith("$DIARY_DIR/")) return null
+            val name = path.removePrefix("$DIARY_DIR/").removeSuffix(".md")
+            return runCatching { LocalDate.parse(name) }.getOrNull()
+        }
 
         /** 规范化模型或用户给出的路径，不合法时返回 null */
         fun normalizePath(raw: String): String? {
@@ -86,7 +108,10 @@ private val statedMarkerRegex = Regex("""(?m)^(\s*[-*+]\s+)\[stated\]\s*""", Reg
 
 // 每次都全文注入的两个文件排在最前，其余目录按记忆格式约定的顺序
 private val pinnedPathOrder = listOf(MemoryFile.PROFILE_PATH, MemoryFile.PREFERENCES_PATH)
-private val directoryOrder = listOf("/", "/topics", "/areas", "/people")
+private val directoryOrder = listOf("/", MemoryFile.DIARY_DIR, "/topics", "/areas", "/people")
+
+// 排在最后的文件：短期召回库是后台写的，界面上放它下面方便对照
+private val trailingPaths = listOf("/recall.md")
 
 private fun <T> List<T>.orderOf(item: T) = indexOf(item).let { if (it < 0) size else it }
 
@@ -98,7 +123,13 @@ fun memoryTitleOf(name: String): String =
 
 /** 按目录分组，用于在界面上展示 */
 fun List<MemoryFile>.groupByDirectory(): List<Pair<String, List<MemoryFile>>> =
-    sortedWith(compareBy({ pinnedPathOrder.orderOf(it.path) }, { it.path }))
+    sortedWith(
+        compareBy(
+            { pinnedPathOrder.orderOf(it.path) },
+            { if (it.path in trailingPaths) 1 else 0 },
+            { it.path },
+        )
+    )
         .groupBy { it.directory }
         .toList()
         .sortedWith(compareBy({ directoryOrder.orderOf(it.first) }, { it.first }))

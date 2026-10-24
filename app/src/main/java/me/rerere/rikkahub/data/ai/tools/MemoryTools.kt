@@ -21,6 +21,7 @@ import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
 import java.time.Instant
+import java.time.LocalDate
 
 object MemoryToolNames {
     const val READ = "memory_read"
@@ -59,12 +60,20 @@ const val MEMORY_CHAT_WRITE_HINT =
  * [writeHint] 会附加到写工具的 description 上。主对话传 [MEMORY_CHAT_WRITE_HINT]，后台整理不传
  * （那边的工作就是主动写记忆）。模型对工具描述的敏感度高于 system prompt，"别乱写"这句话
  * 挂在工具上比写在提示词里管用。
+ *
+ * [allowRecallWrite] 为 false 时写 /recall.md 直接报错：主对话只维护 profile/preferences/topics，
+ * 召回库由后台整理独占，免得聊天模型随手往里塞东西。
+ *
+ * [recallStampDate] 是给 /recall.md 的行首日期盖章用的日期。后台整理按"这一天的日记的日期"传，
+ * 不让模型自己写日期。
  */
 fun buildMemoryTools(
     repository: MemoryRepository,
     assistantId: String,
     onRecallWrite: suspend () -> Unit = {},
     writeHint: String = "",
+    allowRecallWrite: Boolean = true,
+    recallStampDate: LocalDate = LocalDate.now(),
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
@@ -82,7 +91,7 @@ fun buildMemoryTools(
                 required = listOf("path")
             )
         },
-        execute = { args ->
+        execute = toolBody@{ args ->
             // 有些模型只读一个文件时会直接传字符串
             val paths = when (val path = args.jsonObject["path"]) {
                 is JsonArray -> path.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
@@ -91,7 +100,10 @@ fun buildMemoryTools(
             }.take(MAX_READ_PATHS)
             if (paths.isEmpty()) error("path is required")
 
-            val files = paths.associateWith { repository.getFile(assistantId, it) }
+            val files = paths.associateWith { path ->
+                // 日记由压缩写入、由后台整理整段消费；召回库只由检索注入，两者都不给对话模型读
+                if (isDiary(path) || isRecall(path)) null else repository.getFile(assistantId, path)
+            }
             toolOutput {
                 put("files", buildJsonArray {
                     files.values.filterNotNull().forEach { file ->
@@ -125,11 +137,12 @@ fun buildMemoryTools(
                 required = listOf("path", "content", "if_version")
             )
         },
-        execute = { args ->
+        execute = toolBody@{ args ->
             val path = args.string("path")
+            recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val content = args.string("content")
             val result = guarded(content) {
-                repository.writeFile(assistantId, path, stampRecall(path, content), args.string("if_version"))
+                repository.writeFile(assistantId, path, stampRecall(path, content, recallStampDate), args.string("if_version"))
             }
             notifyRecallWrite(path, result, onRecallWrite)
             result.toToolOutput(path)
@@ -152,15 +165,16 @@ fun buildMemoryTools(
                 required = listOf("path", "old_str", "new_str", "if_version")
             )
         },
-        execute = { args ->
+        execute = toolBody@{ args ->
             val path = args.string("path")
+            recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val newStr = args.string("new_str")
             val result = guarded(newStr) {
                 repository.replaceInFile(
                     assistantId = assistantId,
                     path = path,
                     oldStr = args.string("old_str"),
-                    newStr = stampRecall(path, newStr),
+                    newStr = stampRecall(path, newStr, recallStampDate),
                     ifVersion = args.string("if_version"),
                 )
             }
@@ -187,17 +201,29 @@ fun buildMemoryTools(
                 required = listOf("path", "content")
             )
         },
-        execute = { args ->
+        execute = toolBody@{ args ->
             val path = args.string("path")
+            recallRefusal(path, allowAppend = allowRecallWrite, isAppend = true)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val content = args.string("content")
             if (content.isBlank()) error("content must not be blank")
             val result = guarded(content) {
-                repository.appendToFile(
-                    assistantId = assistantId,
-                    path = path,
-                    line = stampRecall(path, content),
-                    ifVersion = args.string("if_version")?.takeIf { it.isNotBlank() },
-                )
+                val stamped = stampRecall(path, content, recallStampDate)
+                // 召回库第一次写入时文件还不存在，append 会失败，这里顺手建出来
+                if (isRecall(path) && repository.getFile(assistantId, path) == null) {
+                    repository.writeFile(
+                        assistantId = assistantId,
+                        path = path,
+                        content = "$stamped\n",
+                        ifVersion = MemoryRepository.NEW_FILE_VERSION,
+                    )
+                } else {
+                    repository.appendToFile(
+                        assistantId = assistantId,
+                        path = path,
+                        line = stamped,
+                        ifVersion = args.string("if_version")?.takeIf { it.isNotBlank() },
+                    )
+                }
             }
             notifyRecallWrite(path, result, onRecallWrite)
             result.toToolOutput(path)
@@ -215,8 +241,9 @@ fun buildMemoryTools(
                 required = listOf("path", "if_version")
             )
         },
-        execute = { args ->
+        execute = toolBody@{ args ->
             val path = args.string("path")
+            recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val result = repository.deleteFile(assistantId, path, args.string("if_version"))
             notifyRecallWrite(path, result, onRecallWrite)
             result.toToolOutput(path)
@@ -232,12 +259,13 @@ fun buildMemoryTools(
                 }
             )
         },
-        execute = { args ->
+        execute = toolBody@{ args ->
             val prefix = (args.jsonObject["path_prefix"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             // /recall.md 是只追加的召回索引：不进 memory_listing，模型也不需要读它。
-            // 文件还在库里，只是不通过工具暴露，免得列出来引诱模型去读
+            // 文件还在库里，只是不通过工具暴露，免得列出来引诱模型去读。
+            // 日记同理：它由压缩写入、由后台整理整段消费
             val files = repository.getFiles(assistantId)
-                .filter { it.path.startsWith(prefix) && !isRecall(it.path) }
+                .filter { it.path.startsWith(prefix) && !isRecall(it.path) && !it.isDiary }
             toolOutput {
                 put("files", buildJsonArray {
                     files.forEach { file ->
@@ -270,12 +298,29 @@ private fun stringSchema(description: String) = buildJsonObject {
 
 private fun isRecall(path: String): Boolean = MemoryFile.normalizePath(path) == RECALL_PATH
 
-/** /recall.md 的行首日期由系统盖章：模型写进来的日期一律剥掉，换成今天 */
-private fun stampRecall(path: String, content: String): String {
+/** 日记按路径前缀判断，规范化失败时也不当成日记 */
+private fun isDiary(path: String): Boolean = MemoryFile.normalizePath(path)?.let {
+    it.startsWith("${MemoryFile.DIARY_DIR}/")
+} ?: false
+
+/** recall 只接受 memory_append；主对话（allowAppend=false）连 append 都不给 */
+private fun recallRefusal(path: String, allowAppend: Boolean, isAppend: Boolean): String? {
+    if (!isRecall(path)) return null
+    if (!isAppend) return "/recall.md only accepts memory_append; it is never rewritten, merged or deleted."
+    if (!allowAppend) {
+        return "/recall.md is maintained by the background memory process; do not write it during the conversation."
+    }
+    return null
+}
+
+/** /recall.md 的行首日期由系统盖章：模型写进来的日期一律剥掉，换成 [date] */
+private fun stampRecall(path: String, content: String, date: LocalDate): String {
     if (!isRecall(path)) return content
+    // 空串是"删掉这一行"的正常写法（str_replace 把 new_str 留空），原样放行
+    if (content.isBlank()) return content
     // 只写了个文件头、或者整行都是分隔符时清成了空串：报错让模型在同一轮里重试，
     // 比默默写进一个空行好
-    return MemoryRecall.stamp(content).ifEmpty {
+    return MemoryRecall.stamp(content, date).ifEmpty {
         error("content has no entries once the file header and dates are removed")
     }
 }

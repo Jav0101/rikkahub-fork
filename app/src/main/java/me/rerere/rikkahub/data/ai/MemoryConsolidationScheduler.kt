@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.data.model.Conversation
+import java.time.LocalDate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
@@ -25,14 +26,16 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "MemoryConsolidationScheduler"
 
-/** 一个对话里还没整理进记忆库 [memoryId] 的轮数 */
-data class PendingMemoryConversation(
-    val conversationId: Uuid,
+/** 一份还没消化进记忆库 [memoryId] 的日记 */
+data class PendingMemoryDiary(
+    /** 日记路径，如 /diary/2026-10-22.md；同时充当待整理列表里的 key */
+    val path: String,
     val memoryId: String,
-    val turns: Int,
+    /** 这份日记记的是哪一天 */
+    val date: LocalDate,
     /**
-     * 助手是否开着自动整理；关着时只记下待整理的轮数，等用户手动整理。
-     * 是记下时的设置，改了开关要等下次查到这个对话才更新
+     * 助手是否开着自动整理；关着时只记下待整理的日记，等用户手动整理。
+     * 是记下时的设置，改了开关要等下次查到时才更新
      */
     val automatic: Boolean = true,
 )
@@ -47,8 +50,8 @@ data class MemoryConsolidationRun(
     val deletedPaths: List<String> = emptyList(),
     /** [changedPaths] 里各个文件在界面上显示的标题 */
     val titles: Map<String, String> = emptyMap(),
-    /** 整理进度推进了的对话；为空说明这次没有推进任何对话 */
-    val advancedConversations: Set<Uuid> = emptySet(),
+    /** 这次消化掉（读过并删掉）的日记；为空说明这次什么都没消化 */
+    val ingestedDiaries: Set<String> = emptySet(),
     /** 这次整理花了多久，由调度器填 */
     val duration: Duration = Duration.ZERO,
     val error: String? = null,
@@ -64,41 +67,41 @@ internal operator fun MemoryConsolidationRun.plus(next: MemoryConsolidationRun):
         changedPaths = (changedPaths + next.changedPaths).distinct() - next.deletedPaths.toSet(),
         deletedPaths = deleted,
         titles = (titles + next.titles) - deleted.toSet(),
-        advancedConversations = advancedConversations + next.advancedConversations,
+        ingestedDiaries = ingestedDiaries + next.ingestedDiaries,
         duration = duration + next.duration,
     )
 }
 
 data class MemoryConsolidationStatus(
-    val pendingTurns: Int = 0,
+    val pendingDiaries: Int = 0,
     val running: Boolean = false,
     val lastRun: MemoryConsolidationRun? = null,
 )
 
 /** 调度器依赖的整理能力，由 [MemoryConsolidator] 实现 */
 interface MemoryConsolidationWorker {
-    /** [conversation] 里还没整理的轮次；助手没开记忆或没有新的轮次时返回 null，没开自动整理也照样返回 */
-    suspend fun pendingOf(conversation: Conversation): PendingMemoryConversation?
+    /** [conversation] 对应的记忆库；助手没开记忆时返回 null */
+    suspend fun memoryIdOf(conversation: Conversation): String?
 
-    /** 可能有对话没整理完的记忆库。只按更新时间粗筛，不保证真有新的轮次 */
-    suspend fun memoryIdsWithUpdates(): List<String>
+    /** [conversation] 对应的记忆库里已经可以消化的日记；没开自动整理也照样返回 */
+    suspend fun pendingOf(conversation: Conversation): List<PendingMemoryDiary>
+
+    /** 可能还有日记没消化的记忆库 */
+    suspend fun memoryIdsWithDiaries(): List<String>
 
     /**
-     * 从数据库里找出记忆库 [memoryId] 下还有轮次没整理的对话。
-     * 开着和关了自动整理的助手各自最多返回一次整理能处理的数量
+     * 记忆库 [memoryId] 下可以消化的日记，按日期从旧到新。
+     * [includeRecent] 为 true 时连最近几天（还在整段注入窗口里）的日记一起返回，手动整理用
      */
-    suspend fun findPending(memoryId: String): List<PendingMemoryConversation>
-
-    /** 把 [conversation] 现有的内容都算作整理过，只有之后新增的轮次才会被整理 */
-    suspend fun markConsolidated(conversation: Conversation)
+    suspend fun findPending(memoryId: String, includeRecent: Boolean = false): List<PendingMemoryDiary>
 
     /**
-     * 整理 [conversationIds] 里新增的轮次，[fullReview] 时再把整个记忆库清理一遍。
+     * 消化 [diaryPaths] 里的一份日记（调用方一次给一份），[fullReview] 时再把整个记忆库清理一遍。
      * 没有可做的事时返回 null，失败时抛出。
      */
     suspend fun consolidate(
         memoryId: String,
-        conversationIds: Set<Uuid>,
+        diaryPaths: Set<String>,
         fullReview: Boolean,
     ): MemoryConsolidationRun?
 }
@@ -109,10 +112,10 @@ fun interface MemoryDreamKeepAlive {
 }
 
 /**
- * 决定什么时候整理记忆：对话空闲一段时间后、攒够轮数时、用户离开对话或切走应用时，或者用户手动触发。
- * 助手关了自动整理时，它的对话只在用户手动触发时整理。
+ * 决定什么时候整理记忆：对话空闲一段时间后、应用切到后台、用户离开对话时，或者用户手动触发。
+ * 助手关了自动整理时，它的记忆库只在用户手动触发时整理。
  *
- * 整理以记忆库为单位，一次覆盖这个记忆库下所有有新内容的对话；同一个记忆库同一时间只跑一次。
+ * 整理以记忆库为单位，一次消化一份日记；同一个记忆库同一时间只跑一次。
  */
 class MemoryConsolidationScheduler(
     private val scope: CoroutineScope,
@@ -121,19 +124,21 @@ class MemoryConsolidationScheduler(
     // 应用是否有界面在前台
     private val isAppVisible: () -> Boolean = { true },
     private val idleDelay: Duration = 2.minutes,
-    private val maxPendingTurns: Int = 6,
+    private val maxPendingDiaries: Int = 6,
     // 一次整理（自动或手动）的总时长上限：只防连接挂死这类故障，正常整理碰不到它。
-    // 超时不是失败重试的开关：已推进的进度都在数据库里，没整理完的轮次保持待整理
+    // 超时不是失败重试的开关：已经消化的日记早就删了，没消化的留着下次
     private val runTimeout: Duration = 20.minutes,
 ) {
     private val lock = Any()
 
-    // memoryId -> (conversationId -> 待整理的对话)
-    private val pending = mutableMapOf<String, Map<Uuid, PendingMemoryConversation>>()
+    // memoryId -> (日记路径 -> 待消化的日记)
+    private val pending = mutableMapOf<String, Map<String, PendingMemoryDiary>>()
+    // 对话属于哪个记忆库：离开对话时靠它找到要整理的记忆库
+    private val conversationMemory = mutableMapOf<Uuid, String>()
     private val timers = mutableMapOf<String, Job>()
     private val runLocks = mutableMapOf<String, Mutex>()
 
-    // 上次整理失败、之后还没有新轮次的记忆库
+    // 上次整理失败、之后还没有新日记的记忆库
     private val failed = mutableSetOf<String>()
 
     private val status = MutableStateFlow<Map<String, MemoryConsolidationStatus>>(emptyMap())
@@ -141,7 +146,7 @@ class MemoryConsolidationScheduler(
     fun statusOf(memoryId: String): Flow<MemoryConsolidationStatus> =
         status.map { it[memoryId] ?: MemoryConsolidationStatus() }.distinctUntilChanged()
 
-    /** 一轮对话结束：空闲一段时间后整理，攒够轮数就不再等 */
+    /** 一轮对话结束：有空闲计时在跑，到点查一次有没有可以消化的日记 */
     fun onTurnFinished(conversation: Conversation) {
         // 应用不在前台时，聊天生成的前台服务一释放进程就可能被冻结，空闲计时走不完。
         // 所以趁它还在先把保活占住，一直占到这次整理结束
@@ -149,24 +154,22 @@ class MemoryConsolidationScheduler(
         scope.launch {
             var handedOver = false
             try {
-                val item = worker.pendingOf(conversation) ?: return@launch
-                markPending(item)
-                if (!item.automatic) return@launch
-                if (item.turns >= maxPendingTurns) {
-                    runAutomatically(item.memoryId)
+                val memoryId = worker.memoryIdOf(conversation) ?: return@launch
+                synchronized(lock) { conversationMemory[conversation.id] = memoryId }
+                val items = worker.pendingOf(conversation)
+                if (items.isEmpty()) return@launch
+                items.forEach { markPending(it) }
+                if (items.none { it.automatic }) return@launch
+                if (items.size >= maxPendingDiaries) {
+                    runAutomatically(memoryId)
                 } else {
-                    restartTimer(item.memoryId, hold)
+                    restartTimer(memoryId, hold)
                     handedOver = true
                 }
             } finally {
                 if (!handedOver) hold?.close()
             }
         }
-    }
-
-    /** [fork] 是从另一个对话分叉出来的：复制过来的轮次由原对话负责整理，这里不再整理一遍 */
-    suspend fun onConversationForked(fork: Conversation) {
-        worker.markConsolidated(fork)
     }
 
     /** 应用被切到后台：之后空闲计时不一定还能走完，有待整理的就现在开始 */
@@ -176,21 +179,19 @@ class MemoryConsolidationScheduler(
 
     /** 用户离开了对话，不会马上再有新消息，不用等到空闲 */
     fun onConversationLeft(conversationId: Uuid) {
-        val memoryId = synchronized(lock) {
-            pending.entries.firstOrNull { it.value[conversationId]?.automatic == true }?.key
-        } ?: return
+        val memoryId = synchronized(lock) { conversationMemory.remove(conversationId) } ?: return
         launchRun(memoryId)
     }
 
-    /** 应用启动时补上进程被杀前没来得及整理的对话 */
+    /** 应用启动时补上进程被杀前没来得及消化的日记 */
     suspend fun resumePending() {
-        // 每个记忆库各查各的：一起查再截断的话，对话少的记忆库会被对话多的挤掉
-        worker.memoryIdsWithUpdates().forEach { memoryId ->
+        // 每个记忆库各查各的：一起查再截断的话，日记少的记忆库会被多的挤掉
+        worker.memoryIdsWithDiaries().forEach { memoryId ->
             if (mergePending(memoryId, worker.findPending(memoryId))) restartTimer(memoryId)
         }
     }
 
-    /** 用户手动整理整个记忆库：先处理所有待整理的对话，再把记忆库清理一遍 */
+    /** 用户手动整理整个记忆库：先消化所有日记（包括今天的），再把记忆库清理一遍 */
     fun organize(memoryId: String) {
         // 查数据库要一会儿，先标成进行中，免得这期间连点几下排上好几次整理
         if (status.value[memoryId]?.running == true) return
@@ -200,7 +201,7 @@ class MemoryConsolidationScheduler(
             var started = false
             try {
                 // 进程重启后内存里的待整理列表可能是空的，把数据库里的也算上
-                mergePending(memoryId, worker.findPending(memoryId))
+                mergePending(memoryId, worker.findPending(memoryId, includeRecent = true))
                 started = true
                 run(memoryId, manual = true)
             } finally {
@@ -220,17 +221,17 @@ class MemoryConsolidationScheduler(
     }
 
     /**
-     * 整理这个记忆库下所有待整理的对话。
+     * 消化这个记忆库下所有待整理的日记。
      *
-     * [manual] 时先顺带清理整个记忆库，关了自动整理的助手的对话也算上；一次处理不完就接着整理，直到处理完。
-     * 自动整理一次只处理一批，剩下的交给定时器。
+     * [manual] 时连最近几天的日记一起消化，并把整个记忆库清理一遍；一次处理不完就接着来，直到处理完。
+     * 自动整理一次只消化一份，剩下的交给定时器。
      */
     private suspend fun run(
         memoryId: String,
         manual: Boolean,
     ): MemoryConsolidationRun? = synchronized(lock) { runLocks.getOrPut(memoryId) { Mutex() } }.withLock {
         // 失败后不自动重试，免得模型一直出错时每次切走应用、离开对话都再调用一遍；
-        // 待整理的内容留着，等下一轮对话结束或用户手动触发
+        // 待整理的日记留着，等下一轮对话结束或用户手动触发
         if (!manual && synchronized(lock) { memoryId in failed }) return null
         if (!manual && pendingOf(memoryId, manual).isEmpty()) return null
 
@@ -244,10 +245,10 @@ class MemoryConsolidationScheduler(
                     val pass = runOnce(memoryId, pendingOf(memoryId, manual).keys, fullReview)
                     if (pass != null) run = run?.let { it + pass } ?: pass
                     if (pass?.error != null) break
-                    // 有对话可能因为超出长度预算被留到下一次，从数据库里再找一遍
-                    val automaticLeft = mergePending(memoryId, worker.findPending(memoryId))
-                    // 一批没推进任何对话（进度写不进数据库）就停下，否则同一批会一直被交给模型
-                    val advanced = pass?.advancedConversations.orEmpty().isNotEmpty()
+                    // 有日记可能因为超出长度预算被留到下一次，从数据库里再找一遍
+                    val automaticLeft = mergePending(memoryId, worker.findPending(memoryId, manual))
+                    // 一份都没消化（比如删不掉）就停下，否则同一份会被反复交给模型
+                    val advanced = pass?.ingestedDiaries.orEmpty().isNotEmpty()
                     if (!manual || !advanced || pendingOf(memoryId, manual).isEmpty()) {
                         if (automaticLeft) restartTimer(memoryId)
                         break
@@ -272,15 +273,15 @@ class MemoryConsolidationScheduler(
         run
     }
 
-    // 整理一批，失败时记下来并返回带 error 的结果；整理完的对话从待整理列表里拿掉，有剩下的由调用方重新找
+    // 消化一份日记，失败时记下来并返回带 error 的结果；消化掉的从待整理列表里拿掉
     private suspend fun runOnce(
         memoryId: String,
-        ids: Set<Uuid>,
+        paths: Set<String>,
         fullReview: Boolean,
     ): MemoryConsolidationRun? {
         val started = TimeSource.Monotonic.markNow()
         val result = try {
-            worker.consolidate(memoryId, ids, fullReview)
+            worker.consolidate(memoryId, paths, fullReview)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -296,13 +297,14 @@ class MemoryConsolidationScheduler(
                 failed += memoryId
             } else {
                 failed -= memoryId
-                pending[memoryId] = pending[memoryId].orEmpty() - ids
+                // 只拿掉真正消化掉的那份：一次只消化一份日记，其余的留给下一轮
+                pending[memoryId] = pending[memoryId].orEmpty() - result?.ingestedDiaries.orEmpty()
             }
         }
         return result
     }
 
-    private fun pendingOf(memoryId: String, manual: Boolean): Map<Uuid, PendingMemoryConversation> =
+    private fun pendingOf(memoryId: String, manual: Boolean): Map<String, PendingMemoryDiary> =
         synchronized(lock) { pending[memoryId].orEmpty().filterValues { manual || it.automatic } }
 
     // [hold] 交给定时器管：占到整理结束，定时器被取消或被新的顶掉时放开
@@ -323,26 +325,26 @@ class MemoryConsolidationScheduler(
         synchronized(lock) { timers.remove(memoryId) }?.cancel()
     }
 
-    private fun markPending(item: PendingMemoryConversation) {
+    private fun markPending(item: PendingMemoryDiary) {
         synchronized(lock) { failed -= item.memoryId }
         mergePending(item.memoryId, listOf(item))
     }
 
     /**
-     * 把 [items] 并进待整理列表，返回这个记忆库现在是否有要自动整理的对话。
+     * 把 [items] 并进待整理列表，返回这个记忆库现在是否有要自动整理的日记。
      *
-     * 不能整个换掉：[items] 是从数据库查出来的，查询期间结束的轮次不在里面，换掉会把它们刚记下的待整理弄丢。
+     * 不能整个换掉：[items] 是从数据库查出来的，查询期间新落盘的日记不在里面，换掉会把它们弄丢。
      */
-    private fun mergePending(memoryId: String, items: List<PendingMemoryConversation>): Boolean {
-        val conversations = synchronized(lock) {
-            (pending[memoryId].orEmpty() + items.associateBy { it.conversationId })
+    private fun mergePending(memoryId: String, items: List<PendingMemoryDiary>): Boolean {
+        val diaries = synchronized(lock) {
+            (pending[memoryId].orEmpty() + items.associateBy { it.path })
                 .also { pending[memoryId] = it }
         }
-        updateStatus(memoryId) { it.copy(pendingTurns = conversations.values.sumOf { it.turns }) }
-        return conversations.hasAutomatic()
+        updateStatus(memoryId) { it.copy(pendingDiaries = diaries.size) }
+        return diaries.hasAutomatic()
     }
 
-    private fun Map<Uuid, PendingMemoryConversation>.hasAutomatic() = values.any { it.automatic }
+    private fun Map<String, PendingMemoryDiary>.hasAutomatic() = values.any { it.automatic }
 
     private fun updateStatus(memoryId: String, transform: (MemoryConsolidationStatus) -> MemoryConsolidationStatus) {
         status.update { it + (memoryId to transform(it[memoryId] ?: MemoryConsolidationStatus())) }

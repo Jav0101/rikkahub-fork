@@ -267,6 +267,19 @@ private fun MemorySettingsTab(
                 headlineContent = { Text(stringResource(R.string.assistant_page_memory_auto_dream)) },
             )
             switchItem(
+                checked = assistant.consolidateWithPersona,
+                onCheckedChange = {
+                    onUpdateAssistant(
+                        assistant.copy(
+                            consolidateWithPersona = it
+                        )
+                    )
+                },
+                enabled = assistant.enableMemory,
+                supportingContent = { Text(stringResource(R.string.assistant_page_memory_persona_desc)) },
+                headlineContent = { Text(stringResource(R.string.assistant_page_memory_persona)) },
+            )
+            switchItem(
                 checked = assistant.enableRecentChatsReference,
                 onCheckedChange = {
                     onUpdateAssistant(
@@ -518,7 +531,7 @@ private fun memoryConsolidationSummary(status: MemoryConsolidationStatus): Strin
         status.running -> stringResource(R.string.memory_dreaming)
         lastRun?.error != null -> lastRun.resultText()
         else -> listOfNotNull(
-            status.pendingTurns.takeIf { it > 0 }?.let {
+            status.pendingDiaries.takeIf { it > 0 }?.let {
                 stringResource(R.string.assistant_page_memory_dream_pending, it)
             },
             lastRun?.let { "${relativeTimeOf(it.finishedAt)}: ${it.resultText()} (${durationTextOf(it.duration)})" },

@@ -212,4 +212,18 @@ class MemoryRecallTest {
 
         assertEquals("- (2026-10-20) description: 她在写项目文档", stamped)
     }
+
+    @Test
+    fun `解析不出日期的行在滚动清理时被丢掉`() {
+        val content = """
+            - (2026-10-19) 有效条目
+            - 没有日期的垃圾行
+            title: 记忆
+            - (2026-09-01) 太旧的条目
+        """.trimIndent()
+
+        val trimmed = MemoryRecall.trim(content, today)
+
+        assertEquals("- (2026-10-19) 有效条目", trimmed)
+    }
 }

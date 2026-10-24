@@ -61,14 +61,15 @@ class ChatToolFactory(
                         repository = memoryRepository,
                         assistantId = assistant.memoryId,
                         writeHint = MEMORY_CHAT_WRITE_HINT,
+                        // 召回库由后台整理独占；主对话只维护 profile/preferences/topics
+                        allowRecallWrite = false,
                         onRecallWrite = {
-                            // 主对话里模型自己写了 /recall.md（用户说"更新记忆"）时补向量索引。
-                            // 后台整理走 MemoryConsolidator 自己的同步点，不经这条回调。
                             if (settings.vectorRecallEnabled) {
                                 recallVectorStore.syncAfterConsolidation(assistant.memoryId)
                             }
                         },
-                    )
+                    ).filterNot { it.name == MemoryToolNames.DELETE }
+                    // 整个主题的删除交给用户在记忆页面手动做，对话模型手里不握这把刀
                 )
             }
             if (shouldUseExternalWebSearch(assistant, model)) {

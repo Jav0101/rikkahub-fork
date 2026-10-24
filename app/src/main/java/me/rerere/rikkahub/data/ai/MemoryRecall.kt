@@ -9,8 +9,8 @@ import java.time.temporal.ChronoUnit
 // /recall.md：做梦整理时追加、每轮对话前检索的短期召回库
 const val RECALL_PATH = "/recall.md"
 
-// 条目保留 16 天，超 240 条挤最旧；最近 2 天不召回——那几天的内容还在当前上下文和她的日记里，
-// 所以实际可召回跨度是 14 天
+// 条目保留 16 天，超 240 条挤最旧。最近 2 天写下的条目不召回——那几天的内容还在当前的日记
+// 和对话里，再召回一遍是重复。所以可召回跨度 = 16 - 2 = 14 天。
 private const val RECALL_KEEP_DAYS = 16L
 private const val RECALL_AFTER_DAYS = 2L
 private const val RECALL_MAX_ENTRIES = 240
@@ -48,13 +48,14 @@ object MemoryRecall {
 
     /**
      * 滚动清理：丢掉 16 天前的条目，超过上限时挤掉最旧的。
-     * frontmatter 和没解析出来的行原样保留。返回 null 表示无需改写。
+     * 解析不出日期的行直接丢掉——它们既不会被检索命中，也不受滚动约束，
+     * 留着就是永久占位。返回 null 表示无需改写。
      */
     fun trim(content: String, today: LocalDate): String? {
         val earliest = today.minusDays(RECALL_KEEP_DAYS)
         val kept = content.lines().filter { line ->
             val parsed = parseLine(line)
-            parsed == null || !parsed.first.isBefore(earliest)
+            parsed != null && !parsed.first.isBefore(earliest)
         }
         val overflow = kept.count { parseLine(it) != null } - RECALL_MAX_ENTRIES
         val drop = if (overflow > 0) {
