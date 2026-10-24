@@ -55,10 +55,7 @@ class MemoryConsolidationSchedulerTest {
         override suspend fun memoryIdsWithDiaries(): List<String> =
             pending.values.map { it.memoryId }.distinct()
 
-        override suspend fun findPending(
-            memoryId: String,
-            includeRecent: Boolean,
-        ): List<PendingMemoryDiary> {
+        override suspend fun findPending(memoryId: String): List<PendingMemoryDiary> {
             val found = pending.values.filter { it.memoryId == memoryId }.sortedBy { it.date }
             scanGate?.await()
             return found

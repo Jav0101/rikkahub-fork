@@ -91,9 +91,9 @@ interface MemoryConsolidationWorker {
 
     /**
      * 记忆库 [memoryId] 下可以消化的日记，按日期从旧到新。
-     * [includeRecent] 为 true 时连最近几天（还在整段注入窗口里）的日记一起返回，手动整理用
+     * 正在注入的那一份（最新的一份）永远不在这里面，自动和手动都一样。
      */
-    suspend fun findPending(memoryId: String, includeRecent: Boolean = false): List<PendingMemoryDiary>
+    suspend fun findPending(memoryId: String): List<PendingMemoryDiary>
 
     /**
      * 消化 [diaryPaths] 里的一份日记（调用方一次给一份），[fullReview] 时再把整个记忆库清理一遍。
@@ -201,7 +201,7 @@ class MemoryConsolidationScheduler(
             var started = false
             try {
                 // 进程重启后内存里的待整理列表可能是空的，把数据库里的也算上
-                mergePending(memoryId, worker.findPending(memoryId, includeRecent = true))
+                mergePending(memoryId, worker.findPending(memoryId))
                 started = true
                 run(memoryId, manual = true)
             } finally {
@@ -246,7 +246,7 @@ class MemoryConsolidationScheduler(
                     if (pass != null) run = run?.let { it + pass } ?: pass
                     if (pass?.error != null) break
                     // 有日记可能因为超出长度预算被留到下一次，从数据库里再找一遍
-                    val automaticLeft = mergePending(memoryId, worker.findPending(memoryId, manual))
+                    val automaticLeft = mergePending(memoryId, worker.findPending(memoryId))
                     // 一份都没消化（比如删不掉）就停下，否则同一份会被反复交给模型
                     val advanced = pass?.ingestedDiaries.orEmpty().isNotEmpty()
                     if (!manual || !advanced || pendingOf(memoryId, manual).isEmpty()) {

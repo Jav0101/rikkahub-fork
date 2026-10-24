@@ -87,31 +87,20 @@ class MemoryConsolidator(
             .filter { findPending(it).isNotEmpty() }
     }
 
-    override suspend fun findPending(
-        memoryId: String,
-        includeRecent: Boolean,
-    ): List<PendingMemoryDiary> = withContext(Dispatchers.IO) {
+    override suspend fun findPending(memoryId: String): List<PendingMemoryDiary> = withContext(Dispatchers.IO) {
         val settings = settingsStore.awaitLoaded()
         // 同一个记忆库可能被多个助手共用，只要有一个开着自动整理，这些日记就该自动消化
         val automatic = settings.assistants
             .filter { it.enableMemory && it.memoryId == memoryId }
             .any { it.autoConsolidateMemory }
-        // 正在注入的那一份（最新的一份日记）不消化：它正跟着每一轮请求发给主模型，
-        // 这时候写进 recall 就是重复。等下一份日记产生、它退出注入之后再来处理。
-        val candidates = memoryRepository.getFiles(memoryId)
-            .filter { it.isDiary && it.content.isNotBlank() }
-            .mapNotNull { file ->
-                val date = MemoryFile.diaryDateOf(file.path) ?: return@mapNotNull null
-                PendingMemoryDiary(
-                    path = file.path,
-                    memoryId = memoryId,
-                    date = date,
-                    automatic = automatic,
-                )
-            }
-            .sortedByDescending { it.date }
-        val pending = if (includeRecent) candidates else candidates.drop(1)
-        pending.sortedBy { it.date }
+        // 正在注入的那一份（最新的一份日记）永远不消化，手动整理也一样：
+        // 它正跟着每一轮请求发给主模型，消化掉就等于把当前上下文里最新的那段回忆抽走。
+        // 等下一份日记产生、它退出注入之后再来处理。
+        pendingDiaries(
+            files = memoryRepository.getFiles(memoryId),
+            memoryId = memoryId,
+            automatic = automatic,
+        )
     }
 
     override suspend fun consolidate(
@@ -251,6 +240,31 @@ private fun Settings.consolidationModel(conversation: Conversation?, assistant: 
     val chatModel = conversation?.let { getChatModelOf(it) } ?: findModelById(assistant.chatModelId ?: chatModelId)
     return (fastModel ?: chatModel)?.copy(tools = emptySet())
 }
+
+/**
+ * 可以消化的日记，按日期从旧到新。
+ *
+ * 最新的一份不在里面：它正跟着每一轮请求注入给主模型，消化掉就等于把当前上下文里
+ * 那段回忆抽走。手动整理也一样跳过它，等下一份日记产生后才轮到它。
+ */
+internal fun pendingDiaries(
+    files: List<MemoryFile>,
+    memoryId: String,
+    automatic: Boolean,
+): List<PendingMemoryDiary> = files
+    .filter { it.isDiary && it.content.isNotBlank() }
+    .mapNotNull { file ->
+        val date = MemoryFile.diaryDateOf(file.path) ?: return@mapNotNull null
+        PendingMemoryDiary(
+            path = file.path,
+            memoryId = memoryId,
+            date = date,
+            automatic = automatic,
+        )
+    }
+    .sortedByDescending { it.date }
+    .drop(1)
+    .sortedBy { it.date }
 
 /** 记忆库 -> 稳定的会话 ID；进程内复用，重启后换一个（前缀缓存照样能命中） */
 private fun consolidationSessionId(memoryId: String): Uuid =
