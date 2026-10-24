@@ -286,6 +286,27 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
+    fun `a failed run stays quiet until a new diary lands`() = runTest {
+        val scheduler = scheduler()
+        worker.failure = IllegalStateException("model unavailable")
+
+        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
+        advanceTimeBy(10.minutes)
+        assertEquals(1, worker.calls.size)
+
+        // 同一批日记又过了一轮对话：不重试，失败的那份继续等着
+        worker.failure = null
+        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
+        advanceTimeBy(10.minutes)
+        assertEquals(1, worker.calls.size)
+
+        // 新日记落盘后才重试
+        scheduler.finishTurn(chat, diary(4))
+        advanceTimeBy(1.minutes)
+        assertEquals(2, worker.calls.size)
+    }
+
+    @Test
     fun `a diary that lands during a run is consolidated in a later run`() = runTest {
         val scheduler = scheduler()
         worker.gate = CompletableDeferred()

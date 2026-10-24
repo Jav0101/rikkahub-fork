@@ -326,7 +326,11 @@ class MemoryConsolidationScheduler(
     }
 
     private fun markPending(item: PendingMemoryDiary) {
-        synchronized(lock) { failed -= item.memoryId }
+        // 只有新出现的日记才解除失败拉闸：失败后一直静默，直到下一份日记落盘。
+        // 之前这里是无条件清掉，结果每轮对话结束都会把失败过的那份再试一遍。
+        synchronized(lock) {
+            if (!pending[item.memoryId].orEmpty().containsKey(item.path)) failed -= item.memoryId
+        }
         mergePending(item.memoryId, listOf(item))
     }
 
