@@ -171,6 +171,27 @@ class MemoryRecallTest {
     }
 
     @Test
+    fun `行首的 stated 标签被剥掉`() {
+        val stamped = MemoryRecall.stamp(
+            """
+                - [stated] 她还在 A 和 B 之间犹豫
+                [Stated] 她打算周末回杭州
+                - (2026-10-19) [stated] 项目下周验收
+            """.trimIndent(),
+            today,
+        )
+
+        assertEquals(
+            """
+                - (2026-10-20) 她还在 A 和 B 之间犹豫
+                - (2026-10-20) 她打算周末回杭州
+                - (2026-10-20) 项目下周验收
+            """.trimIndent(),
+            stamped,
+        )
+    }
+
+    @Test
     fun `中文斜杠点号日期和行内重复的日期都被剥掉`() {
         val stamped = MemoryRecall.stamp(
             """
@@ -211,6 +232,27 @@ class MemoryRecallTest {
         val stamped = MemoryRecall.stamp("description: 她在写项目文档", today)
 
         assertEquals("- (2026-10-20) description: 她在写项目文档", stamped)
+    }
+
+    @Test
+    fun `纯向量条目要用收紧的底闸`() {
+        val entries = listOf(
+            e("2026-10-17", "她养了一只叫小白的猫"),
+            e("2026-10-16", "决定先把 SOP 写完，再去做机械操作"),
+        )
+        // 查询与两条都没有词法交集；0.55 过了 0.5 的宽松底闸但低于纯向量底闸 0.62 → 踢掉
+        val out = MemoryRecall.search(entries, "忙完再来找你说话", today, doubleArrayOf(0.71, 0.55))
+        assertEquals(listOf("她养了一只叫小白的猫"), out.map { it.text })
+    }
+
+    @Test
+    fun `词法命中的条目维持宽松底闸`() {
+        val entries = listOf(
+            e("2026-10-18", "用户喜欢喝拿铁咖啡"),
+        )
+        // 词法命中 + 余弦 0.55：介于两闸之间，因为词法背书所以放行
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, doubleArrayOf(0.55))
+        assertEquals(listOf("用户喜欢喝拿铁咖啡"), out.map { it.text })
     }
 
     @Test

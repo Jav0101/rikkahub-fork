@@ -22,9 +22,12 @@ private const val RECALL_MAX_QUERY_CHARS = 150
 private const val RECALL_TOP_K = 3
 private const val RECALL_MIN_HOOKS = 1.0
 
-// 向量融合：词法名次与余弦名次的 RRF（k=60，只吃名次不吃分数）；余弦底闸 0.5（omemo 网关在同模型上实测校准）
+// 向量融合：词法名次与余弦名次的 RRF（k=60，只吃名次不吃分数）；余弦底闸 0.5（omemo 网关在同模型上实测校准）。
+// 纯向量命中（词法零命中）时向量是唯一证据，小模型对中文口语的语义判断不稳，门槛抬高（0.62，用户同模型实测），
+// 宁可不召回，不召回无关内容。
 private const val RRF_K = 60.0
 private const val RECALL_MIN_COSINE = 0.5
+private const val RECALL_MIN_COSINE_VECTOR_ONLY = 0.62
 
 /** recall 库里的一个条目 */
 data class RecallEntry(
@@ -82,6 +85,10 @@ object MemoryRecall {
     private val stampPrefixRegex =
         Regex("""^\s*[-*+]?\s*(\(?\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?\)?)?\s*[：:]?\s*""")
 
+    // 做梦模型偶尔把长期文件的行格式带进 recall："- (日期) [stated] 正文"。标签对解析无害，
+    // 但会原样留在正文里；在这里剥掉，落盘形状统一
+    private val stampStatedRegex = Regex("""^\[stated]\s*""", RegexOption.IGNORE_CASE)
+
     // frontmatter 的键：模型偶尔把 /recall.md 当成普通记忆文件，带上 name/title/description/aliases。
     // 这些行解析不出条目，而 [trim] 对解析不出的行是原样保留的，留着就是永久垃圾
     private val stampHeaderRegex =
@@ -111,7 +118,8 @@ object MemoryRecall {
     private fun stripStampPrefix(line: String): String {
         var rest = line.trim()
         while (true) {
-            val next = rest.replaceFirst(stampPrefixRegex, "").trim()
+            var next = rest.replaceFirst(stampPrefixRegex, "").trim()
+            next = next.replaceFirst(stampStatedRegex, "").trim()
             if (next == rest || next.isEmpty()) return next
             rest = next
         }
@@ -197,8 +205,14 @@ object MemoryRecall {
             rrfScores.merge(entry, 1.0 / (RRF_K + rank + 1), Double::plus)
         }
 
+        // 词法路的门槛集：两路都命中的条目维持宽松底闸；纯向量条目用收紧的底闸
+        val lexicalEntries = lexicalRanked.map { it.entry }.toHashSet()
         return rrfScores.entries
-            .filter { (entry, _) -> cosByText?.get(entry.text)?.let { it >= RECALL_MIN_COSINE } ?: true }
+            .filter { (entry, _) ->
+                cosByText?.get(entry.text)?.let { cos ->
+                    cos >= if (entry in lexicalEntries) RECALL_MIN_COSINE else RECALL_MIN_COSINE_VECTOR_ONLY
+                } ?: true
+            }
             .sortedByDescending { it.value }
             .take(RECALL_TOP_K)
             .map { it.key }
