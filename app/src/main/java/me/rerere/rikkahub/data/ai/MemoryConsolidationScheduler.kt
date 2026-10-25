@@ -141,6 +141,11 @@ class MemoryConsolidationScheduler(
     // 上次整理失败、之后还没有新日记的记忆库
     private val failed = mutableSetOf<String>()
 
+    // 同一份日记的失败次数（按路径记）。连败两次后自动消化会跳过它：
+    // 留在待整理里（界面能看到），等用户修好日记后手动点一次"做梦"再试；
+    // 手动整理不看这个名单，消化成功即清零
+    private val diaryFailures = mutableMapOf<String, Int>()
+
     private val status = MutableStateFlow<Map<String, MemoryConsolidationStatus>>(emptyMap())
 
     fun statusOf(memoryId: String): Flow<MemoryConsolidationStatus> =
@@ -242,7 +247,12 @@ class MemoryConsolidationScheduler(
             var fullReview = manual
             val finishedAll = withTimeoutOrNull(runTimeout) {
                 while (true) {
-                    val pass = runOnce(memoryId, pendingOf(memoryId, manual).keys, fullReview)
+                    // 自动消化跳过连败两次的日记（防止必然失败的日记堵住队列）；
+                    // 全都跳过时不用调模型，直接收尾
+                    val candidatePaths = pendingOf(memoryId, manual).keys
+                    val paths = if (manual) candidatePaths else candidatePaths - skippedInAuto(memoryId, candidatePaths)
+                    if (paths.isEmpty()) break
+                    val pass = runOnce(memoryId, paths, fullReview)
                     if (pass != null) run = run?.let { it + pass } ?: pass
                     if (pass?.error != null) break
                     // 有日记可能因为超出长度预算被留到下一次，从数据库里再找一遍
@@ -295,14 +305,21 @@ class MemoryConsolidationScheduler(
         synchronized(lock) {
             if (result?.error != null) {
                 failed += memoryId
+                // 记到该次实际尝试的日记头上：跳过判断按日记记，不按记忆库记
+                paths.forEach { path -> diaryFailures.merge("$memoryId$path", 1, Int::plus) }
             } else {
                 failed -= memoryId
                 // 只拿掉真正消化掉的那份：一次只消化一份日记，其余的留给下一轮
                 pending[memoryId] = pending[memoryId].orEmpty() - result?.ingestedDiaries.orEmpty()
+                paths.forEach { path -> diaryFailures.remove("$memoryId$path") }
             }
         }
         return result
     }
+
+    // 连败两次的日记在自动消化里跳过；手动整理不看它
+    private fun skippedInAuto(memoryId: String, paths: Set<String>): Set<String> =
+        synchronized(lock) { paths.filter { (diaryFailures["$memoryId$it"] ?: 0) >= 2 }.toSet() }
 
     private fun pendingOf(memoryId: String, manual: Boolean): Map<String, PendingMemoryDiary> =
         synchronized(lock) { pending[memoryId].orEmpty().filterValues { manual || it.automatic } }

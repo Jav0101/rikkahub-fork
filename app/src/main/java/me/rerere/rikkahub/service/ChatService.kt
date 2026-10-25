@@ -844,6 +844,7 @@ class ChatService(
                 compressPrompt = buildCompressPrompt(
                     additionalPrompt = additionalPrompt,
                     locale = Locale.getDefault().displayName,
+                    customPrompt = settings.compressPrompt,
                 ),
             )
 

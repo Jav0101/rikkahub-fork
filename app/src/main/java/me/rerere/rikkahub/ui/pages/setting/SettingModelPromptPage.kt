@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Archive01
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Heading
 import me.rerere.hugeicons.stroke.Idea01
@@ -156,6 +157,15 @@ private enum class PromptSlot(
         default = DEFAULT_OCR_PROMPT,
         get = { it.ocrPrompt },
         set = { settings, value -> settings.copy(ocrPrompt = value) },
+    ),
+    // 压缩提示词：空 = 用内置结构，所以默认值和 get 都给空串，"恢复默认"即清空
+    COMPRESS(
+        icon = HugeIcons.Archive01,
+        title = R.string.setting_model_page_prompt_compress,
+        variables = R.string.setting_model_page_compress_prompt_vars,
+        default = "",
+        get = { it.compressPrompt },
+        set = { settings, value -> settings.copy(compressPrompt = value) },
     ),
 }
 

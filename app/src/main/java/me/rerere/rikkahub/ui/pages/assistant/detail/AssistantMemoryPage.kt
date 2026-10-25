@@ -507,7 +507,11 @@ private fun MemoryConsolidationSection(
                 if (status.running) {
                     ContainedLoadingIndicator(modifier = Modifier.size(32.dp))
                 } else {
-                    FilledTonalButton(onClick = onOrganize) {
+                    // 没有积压日记时点了也只会空跑一遍，直接置灰
+                    FilledTonalButton(
+                        onClick = onOrganize,
+                        enabled = status.pendingDiaries > 0 || lastRun?.error != null,
+                    ) {
                         Text(
                             stringResource(
                                 if (lastRun?.error != null) {
@@ -530,6 +534,8 @@ private fun memoryConsolidationSummary(status: MemoryConsolidationStatus): Strin
     return when {
         status.running -> stringResource(R.string.memory_dreaming)
         lastRun?.error != null -> lastRun.resultText()
+        // 空跑被按钮挡住了，但摘要里也说明白为什么点不动
+        status.pendingDiaries == 0 -> stringResource(R.string.assistant_page_memory_dream_no_backlog)
         else -> listOfNotNull(
             status.pendingDiaries.takeIf { it > 0 }?.let {
                 stringResource(R.string.assistant_page_memory_dream_pending, it)

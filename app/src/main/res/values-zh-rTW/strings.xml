@@ -737,6 +737,7 @@
   <string name="setting_model_page_ocr_model">OCR 模型</string>
   <string name="setting_model_page_ocr_model_desc">用於圖片光學字元辨識的模型</string>
   <string name="setting_model_page_ocr_prompt_vars">變數：圖片資料：{images}</string>
+  <string name="setting_model_page_compress_prompt_vars">留空使用內建的摘要結構；填了就用你寫的內容整體替換，跟在對話尾端送出，產物會寫進當天的日記。不要要求呼叫工具——壓縮時不允許。</string>
   <string name="setting_model_page_prompt">提示詞</string>
   <string name="setting_model_page_reset_to_default">重置為預設值</string>
   <string name="setting_model_page_suggestion_model">聊天建議模型</string>
@@ -1100,6 +1101,7 @@
   <string name="setting_model_page_prompt_title">標題生成</string>
   <string name="setting_model_page_prompt_suggestion">聊天回覆建議</string>
   <string name="setting_model_page_prompt_ocr">OCR 辨識</string>
+  <string name="setting_model_page_prompt_compress">上下文壓縮</string>
   <string name="setting_display_page_bubble_opacity_title">氣泡透明度</string>
   <string name="setting_provider_page_include_history_reasoning">回傳歷史思考過程</string>
   <string name="setting_model_page_fast_model">快速模型</string>
@@ -1572,6 +1574,7 @@
   <string name="assistant_page_memory_dream_retry">重試</string>
   <string name="assistant_page_memory_dream_pending">待整理的對話：%d 輪</string>
   <string name="assistant_page_memory_dream_hint">聊天停下來後，把對話整理成記憶</string>
+  <string name="assistant_page_memory_dream_no_backlog">目前沒有積壓的日記——先壓縮一次對話</string>
   <string name="assistant_page_memory_dream_failed">做夢失敗：%s</string>
   <string name="assistant_page_memory_dream_no_changes">沒有新內容可記住</string>
   <string name="assistant_page_memory_dream_updated">記憶已更新：%s</string>

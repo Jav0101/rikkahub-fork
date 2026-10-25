@@ -781,6 +781,7 @@
   <string name="setting_model_page_ocr_model">OCR 模型</string>
   <string name="setting_model_page_ocr_model_desc">用于图像光学字符识别的模型</string>
   <string name="setting_model_page_ocr_prompt_vars">变量：图像数据：{images}</string>
+  <string name="setting_model_page_compress_prompt_vars">留空使用内置的摘要结构；填了就用你写的内容整体替换，跟在对话末尾发出去，产物会写进当天的日记。不要要求调用工具——压缩时不允许。</string>
   <string name="setting_model_page_prompt">提示词</string>
   <string name="setting_model_page_reset_to_default">重置为默认</string>
   <string name="setting_model_page_suggestion_model">聊天建议模型</string>
@@ -1142,6 +1143,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_model_page_prompt_title">标题生成</string>
   <string name="setting_model_page_prompt_suggestion">聊天回复建议</string>
   <string name="setting_model_page_prompt_ocr">OCR识别</string>
+  <string name="setting_model_page_prompt_compress">上下文压缩</string>
   <string name="setting_display_page_bubble_opacity_title">气泡不透明度</string>
   <string name="setting_provider_page_include_history_reasoning">回传历史思考过程</string>
   <string name="setting_model_page_fast_model">快速模型</string>
@@ -1577,6 +1579,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_memory_dream_retry">重试</string>
   <string name="assistant_page_memory_dream_pending">待整理的对话：%d 轮</string>
   <string name="assistant_page_memory_dream_hint">聊天停下来后，把对话整理成记忆</string>
+  <string name="assistant_page_memory_dream_no_backlog">当前没有积压的日记——先压缩一次对话</string>
   <string name="assistant_page_memory_dream_failed">做梦失败：%s</string>
   <string name="assistant_page_memory_dream_no_changes">没有新的内容需要记住</string>
   <string name="assistant_page_memory_dream_updated">记忆已更新：%s</string>

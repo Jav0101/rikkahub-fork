@@ -89,6 +89,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(SUGGESTION_PROMPT, Settings::suggestionPrompt) { copy(suggestionPrompt = it) },
         uuid(OCR_MODEL, Settings::ocrModelId) { copy(ocrModelId = it) },
         plain(OCR_PROMPT, Settings::ocrPrompt) { copy(ocrPrompt = it) },
+        plain(COMPRESS_PROMPT, Settings::compressPrompt) { copy(compressPrompt = it) },
 
         // 提供商
         json(PROVIDERS, Settings::providers) { copy(providers = it) },

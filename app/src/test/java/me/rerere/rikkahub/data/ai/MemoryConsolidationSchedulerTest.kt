@@ -351,6 +351,7 @@ class MemoryConsolidationSchedulerTest {
     @Test
     fun `tapping organize again while it is starting does not queue a second review`() = runTest {
         val scheduler = scheduler()
+        diary(1)
         worker.scanGate = CompletableDeferred()
 
         scheduler.organize(memoryId)
@@ -366,15 +367,16 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `organizing the store reviews it even when no diary is pending`() = runTest {
+    fun `organizing with no pending diary does not call the model`() = runTest {
+        // 没有可消化的日记就什么都不做：唯一那份日记正整段注入上下文，
+        // 让模型照着它重写长期文件既浪费又可能写歪（见 MemoryConsolidator.consolidateStore）
         val scheduler = scheduler()
 
         scheduler.organize(memoryId)
         runCurrent()
 
-        assertEquals(1, worker.calls.size)
-        assertTrue(worker.calls.single().fullReview)
-        assertTrue(worker.calls.single().diaryPaths.isEmpty())
+        assertEquals(0, worker.calls.size)
+        assertFalse(scheduler.statusOf(memoryId).first().running)
     }
 
     @Test

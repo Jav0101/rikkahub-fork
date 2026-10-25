@@ -790,6 +790,7 @@
   <string name="setting_model_page_ocr_model">OCR Model</string>
   <string name="setting_model_page_ocr_model_desc">Model used for optical character recognition on images</string>
   <string name="setting_model_page_ocr_prompt_vars">Variables: Image data: {images}</string>
+  <string name="setting_model_page_compress_prompt_vars">Leave empty to use the built-in summary structure. What you write here replaces it entirely and is sent after the conversation; the summary lands in the diary of the day. Avoid asking for tool calls — they are disabled during compression.</string>
   <string name="setting_model_page_prompt">Prompt</string>
   <string name="setting_model_page_reset_to_default">Reset to default</string>
   <string name="setting_model_page_enable_suggestion">Enable Chat Suggestions</string>
@@ -1163,6 +1164,7 @@
   <string name="setting_model_page_prompt_title">Title Generation</string>
   <string name="setting_model_page_prompt_suggestion">Chat Reply Suggestions</string>
   <string name="setting_model_page_prompt_ocr">OCR Recognition</string>
+  <string name="setting_model_page_prompt_compress">Context Compression</string>
   <string name="setting_display_page_bubble_opacity_title">Bubble Opacity</string>
   <string name="setting_provider_page_include_history_reasoning">Include History Reasoning</string>
   <string name="assistant_page_gradient_background">Gradient Background</string>
@@ -1566,6 +1568,7 @@
   <string name="assistant_page_memory_dream_retry">Retry</string>
   <string name="assistant_page_memory_dream_pending">New turns waiting: %d</string>
   <string name="assistant_page_memory_dream_hint">Turns your chats into memories once they pause</string>
+  <string name="assistant_page_memory_dream_no_backlog">No diaries waiting — compress a conversation first</string>
   <string name="assistant_page_memory_dream_failed">Dreaming failed: %s</string>
   <string name="assistant_page_memory_dream_no_changes">Nothing new to remember</string>
   <string name="assistant_page_memory_dream_updated">Memory updated: %s</string>
