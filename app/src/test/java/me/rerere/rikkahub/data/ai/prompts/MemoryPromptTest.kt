@@ -29,6 +29,11 @@ class MemoryPromptTest {
         content = "- 早上去了医院，下午回公司加班到十点\n- 说这周不想再聊搬家的事\n",
         updatedAt = 0,
     )
+    private val older = MemoryFile(
+        path = MemoryFile.diaryPathOf(today.minusDays(3)),
+        content = "- 三天前的事\n",
+        updatedAt = 0,
+    )
 
     private fun String.block(tag: String) = substringAfter("<$tag").substringAfter(">").substringBefore("</$tag>").trim()
 
@@ -63,20 +68,29 @@ class MemoryPromptTest {
     }
 
     @Test
-    fun `only the newest diary is injected and no diary appears in the listing`() {
+    fun `yesterday's diary stays when today also has one, and no diary appears in the listing`() {
         val todays = MemoryFile(MemoryFile.diaryPathOf(today), "- 今天的事\n", updatedAt = 0)
         val older = MemoryFile(MemoryFile.diaryPathOf(today.minusDays(3)), "- 三天前的事\n", updatedAt = 0)
 
         val prompt = buildMemoryPrompt(listOf(diary, todays, older), today)
 
-        assertEquals(1, Regex("<diary ").findAll(prompt).count())
-        // 最新的一份就是当前上下文的对位：今天压缩完，今天的日记立刻接上被压缩掉的那段对话
-        assertTrue(prompt.contains("2026-10-23"))
+        // 当天有新压缩时双篇注入：昨天（保底）+ 今天；更早的、断档前的都不进来
+        assertEquals(2, Regex("<diary ").findAll(prompt).count())
+        assertTrue(prompt.indexOf("2026-10-22") < prompt.indexOf("2026-10-23"))
+        assertTrue(prompt.contains("早上去了医院"))
         assertTrue(prompt.contains("今天的事"))
         assertFalse(prompt.contains("三天前的事"))
-        assertFalse(prompt.contains("早上去了医院"))
-        // 日记由压缩写入、后台整理消费，既不进清单也不通过工具读
+        // 日记由压缩写入，既不进清单也不通过工具读
         assertFalse(prompt.block("memory_listing").contains("/diary/"))
+    }
+
+    @Test
+    fun `when today has no diary only the baseline day is injected`() {
+        val prompt = buildMemoryPrompt(listOf(diary, older), today)
+
+        assertEquals(1, Regex("<diary ").findAll(prompt).count())
+        assertTrue(prompt.contains("2026-10-22"))
+        assertTrue(prompt.contains("早上去了医院"))
     }
 
     @Test

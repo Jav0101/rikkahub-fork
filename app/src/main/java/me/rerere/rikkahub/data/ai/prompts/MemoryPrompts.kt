@@ -286,9 +286,12 @@ private fun StringBuilder.appendMemoryState(
     appendLine()
     appendPinnedFile("preferences", files.find { it.path == MemoryFile.PREFERENCES_PATH })
     if (includeDiary) {
-        // 注入最新的一份日记，而不是按"昨天"硬切：
-        // 今天压缩完，今天的日记立刻接上被压缩掉的对话，短期连贯性不断档。
-        files.filter { it.isDiary }.maxByOrNull { MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN }?.let {
+        // 注入"今天之前最新一篇"作为保底；今天又压缩过就再加上今天这篇（时间序）。
+        // 一天内多次压缩累计进同一个文件，所以最多两篇；昨天的日记断档时保底自然前移。
+        val diaries = files.filter { it.isDiary }.sortedByDescending { MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN }
+        val todays = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) == today }
+        val baseline = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) < today }
+        listOfNotNull(baseline, todays).forEach {
             appendLine()
             appendDiary(it)
         }
