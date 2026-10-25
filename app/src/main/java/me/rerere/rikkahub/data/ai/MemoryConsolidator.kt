@@ -137,7 +137,9 @@ class MemoryConsolidator(
         // 再让模型照着它重写一遍长期文件既浪费又可能写歪。等下一份日记出现，它才轮到被消化。
         if (diary == null) return null
 
-        val model = settings.consolidationModel(conversation = null, assistant = assistants.first())
+        // 依次尝试记忆整理模型、快速模型（都要求支持工具调用，推理强度跟着用上的那个），
+        // 都不可用时退回对话模型。做梦不传对话上下文，conversation 一律 null
+        val (model, reasoningLevel) = settings.consolidationModel(conversation = null, assistant = assistants.first())
             ?: error("No model available")
         val providerSetting = model.findProvider(settings.providers) ?: error("Provider not found")
         // 自动整理只增改；删文件只在用户手动要求清理整个记忆库时才允许。
@@ -235,11 +237,18 @@ class MemoryConsolidator(
     }
 }
 
-// 整理要调用工具；快速模型不支持时退回对话模型
-private fun Settings.consolidationModel(conversation: Conversation?, assistant: Assistant): Model? {
-    val fastModel = findModelById(fastModelId)?.takeIf { ModelAbility.TOOL in it.abilities }
-    val chatModel = conversation?.let { getChatModelOf(it) } ?: findModelById(assistant.chatModelId ?: chatModelId)
-    return (fastModel ?: chatModel)?.copy(tools = emptySet())
+// 依次用记忆整理模型、快速模型，推理强度跟着用上的那个；整理要调用工具，都不支持时退回对话模型
+private fun Settings.consolidationModel(
+    conversation: Conversation?,
+    assistant: Assistant,
+): Pair<Model, ReasoningLevel>? {
+    fun toolModel(id: Uuid?) = id?.let { findModelById(it) }?.takeIf { ModelAbility.TOOL in it.abilities }
+    val (model, reasoningLevel) = toolModel(memoryModelId)?.let { it to memoryModelReasoningLevel }
+        ?: toolModel(fastModelId)?.let { it to fastModelReasoningLevel }
+        ?: (conversation?.let { getChatModelOf(it) } ?: findModelById(assistant.chatModelId ?: chatModelId))
+            ?.let { it to fastModelReasoningLevel }
+        ?: return null
+    return model.copy(tools = emptySet()) to reasoningLevel
 }
 
 /**
