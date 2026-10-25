@@ -12,7 +12,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -22,15 +21,17 @@ class MemoryConsolidationSchedulerTest {
     private val chat = Conversation(assistantId = Uuid.random(), messageNodes = emptyList())
     private val otherChat = Conversation(assistantId = Uuid.random(), messageNodes = emptyList())
 
-    private class Call(val memoryId: String, val diaryPaths: Set<String>, val fullReview: Boolean)
+    private class Call(val conversationIds: Set<Uuid>, val fullReview: Boolean)
 
-    /** 扮演数据库和模型：[pending] 是还没消化的日记，消化成功后删掉 */
+    /** 扮演数据库和模型：[pending] 是还没整理的轮数，整理成功后清掉 */
     private inner class FakeWorker : MemoryConsolidationWorker {
-        val pending = mutableMapOf<String, PendingMemoryDiary>()
+        val pending = mutableMapOf<Uuid, Int>()
 
         // 不在这里的对话都属于 memoryId
-        val conversationMemory = mutableMapOf<Uuid, String>()
+        val memoryIdOf = mutableMapOf<Uuid, String>()
 
+        // 助手关了自动整理的对话
+        val manual = mutableSetOf<Uuid>()
         val calls = mutableListOf<Call>()
         var failure: Exception? = null
         var gate: CompletableDeferred<Unit>? = null
@@ -38,46 +39,56 @@ class MemoryConsolidationSchedulerTest {
         // 查完数据库、结果还没返回时停在这里
         var scanGate: CompletableDeferred<Unit>? = null
 
-        // 一次消化几份日记
-        var diariesPerRun = 1
+        // 一次最多整理这么多个对话，模拟长度预算
+        var perRun = Int.MAX_VALUE
 
-        // 日记消化不掉（比如删失败）：整理完还是待整理
+        // 每个对话一次最多整理这么多轮，模拟每个对话的轮数上限
+        var turnsPerRun = Int.MAX_VALUE
+
+        // 进度写不进去：整理完对话还是待整理
         var stuck = false
 
-        override suspend fun memoryIdOf(conversation: Conversation): String =
-            conversationMemory[conversation.id] ?: memoryId
+        private fun item(id: Uuid, turns: Int) =
+            PendingMemoryConversation(id, memoryIdOf[id] ?: memoryId, turns, automatic = id !in manual)
 
-        override suspend fun pendingOf(conversation: Conversation): List<PendingMemoryDiary> {
-            val id = memoryIdOf(conversation)
-            return pending.values.filter { it.memoryId == id }
-        }
+        override suspend fun pendingOf(conversation: Conversation) =
+            pending[conversation.id]?.let { item(conversation.id, it) }
 
-        override suspend fun memoryIdsWithDiaries(): List<String> =
-            pending.values.map { it.memoryId }.distinct()
+        override suspend fun memoryIdsWithUpdates() =
+            pending.map { (id, turns) -> item(id, turns).memoryId }.distinct()
 
-        override suspend fun findPending(memoryId: String): List<PendingMemoryDiary> {
-            val found = pending.values.filter { it.memoryId == memoryId }.sortedBy { it.date }
+        override suspend fun findPending(memoryId: String): List<PendingMemoryConversation> {
+            val found = pending.map { (id, turns) -> item(id, turns) }.filter { it.memoryId == memoryId }
             scanGate?.await()
             return found
         }
 
+        override suspend fun markConsolidated(conversation: Conversation) {
+            pending.remove(conversation.id)
+        }
+
         override suspend fun consolidate(
             memoryId: String,
-            diaryPaths: Set<String>,
+            conversationIds: Set<Uuid>,
             fullReview: Boolean,
         ): MemoryConsolidationRun? {
-            calls += Call(memoryId, diaryPaths, fullReview)
+            calls += Call(conversationIds, fullReview)
             gate?.await()
             failure?.let { throw it }
-            val batch = diaryPaths.sorted().take(diariesPerRun)
+            val batch = conversationIds.take(perRun)
             if (batch.isEmpty() && !fullReview) return null
-            if (!stuck) batch.forEach { pending.remove(it) }
+            if (!stuck) {
+                batch.forEach { id ->
+                    val left = pending.getValue(id) - turnsPerRun
+                    if (left > 0) pending[id] = left else pending.remove(id)
+                }
+            }
             return MemoryConsolidationRun(
                 memoryId = memoryId,
                 finishedAt = 0,
                 fullReview = fullReview,
                 changedPaths = listOf("/profile.md"),
-                ingestedDiaries = if (stuck) emptySet() else batch.toSet(),
+                advancedConversations = if (stuck) emptySet() else batch.toSet(),
             )
         }
     }
@@ -97,60 +108,37 @@ class MemoryConsolidationSchedulerTest {
         },
         isAppVisible = { appVisible },
         idleDelay = 2.minutes,
-        maxPendingDiaries = 3,
+        maxPendingTurns = 3,
     )
 
-    private fun diary(day: Int, automatic: Boolean = true, memoryId: String = this.memoryId): PendingMemoryDiary {
-        val path = "/diary/2026-10-%02d.md".format(day)
-        return PendingMemoryDiary(path, memoryId, LocalDate.of(2026, 10, day), automatic = automatic)
-            .also { worker.pending[path] = it }
-    }
-
-    private fun MemoryConsolidationScheduler.finishTurn(conversation: Conversation, vararg diaries: PendingMemoryDiary) {
-        worker.conversationMemory[conversation.id] = diaries.firstOrNull()?.memoryId ?: memoryId
+    private fun MemoryConsolidationScheduler.finishTurn(conversation: Conversation, pendingTurns: Int) {
+        worker.pending[conversation.id] = pendingTurns
         onTurnFinished(conversation)
-    }
-
-    @Test
-    fun `a finished turn is consolidated once the chat goes idle`() = runTest {
-        val scheduler = scheduler()
-        val first = diary(1)
-
-        scheduler.finishTurn(chat, first)
-        advanceTimeBy(2.minutes - 1.seconds)
-        assertTrue(worker.calls.isEmpty())
-        assertEquals(1, scheduler.statusOf(memoryId).first().pendingDiaries)
-
-        advanceTimeBy(2.seconds)
-
-        assertEquals(listOf(setOf(first.path)), worker.calls.map { it.diaryPaths })
-        assertFalse(worker.calls.single().fullReview)
-        assertEquals(0, scheduler.statusOf(memoryId).first().pendingDiaries)
     }
 
     @Test
     fun `turns in quick succession are consolidated once, after the chat goes idle`() = runTest {
         val scheduler = scheduler()
 
-        scheduler.finishTurn(chat, diary(1))
+        scheduler.finishTurn(chat, pendingTurns = 1)
         advanceTimeBy(1.minutes)
-        scheduler.finishTurn(chat, diary(2))
+        scheduler.finishTurn(chat, pendingTurns = 2)
         advanceTimeBy(2.minutes - 1.seconds)
         assertTrue(worker.calls.isEmpty())
-        assertEquals(2, scheduler.statusOf(memoryId).first().pendingDiaries)
+        assertEquals(2, scheduler.statusOf(memoryId).first().pendingTurns)
 
         advanceTimeBy(2.seconds)
 
-        assertEquals(1, worker.calls.size)
-        // 一次只消化一份，剩下的等下一次空闲
-        assertEquals(1, scheduler.statusOf(memoryId).first().pendingDiaries)
+        assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
+        assertFalse(worker.calls.single().fullReview)
+        assertEquals(0, scheduler.statusOf(memoryId).first().pendingTurns)
     }
 
     @Test
-    fun `reaching the pending limit consolidates without waiting`() = runTest {
+    fun `reaching the turn limit consolidates without waiting`() = runTest {
         val scheduler = scheduler()
 
-        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
+        scheduler.finishTurn(chat, pendingTurns = 3)
         runCurrent()
 
         assertEquals(1, worker.calls.size)
@@ -161,7 +149,7 @@ class MemoryConsolidationSchedulerTest {
         val scheduler = scheduler()
 
         scheduler.onConversationLeft(otherChat.id)
-        scheduler.finishTurn(chat, diary(1))
+        scheduler.finishTurn(chat, pendingTurns = 1)
         runCurrent()
         assertTrue(worker.calls.isEmpty())
 
@@ -179,7 +167,7 @@ class MemoryConsolidationSchedulerTest {
         val scheduler = scheduler()
         worker.gate = CompletableDeferred()
 
-        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
+        scheduler.finishTurn(chat, pendingTurns = 3)
         runCurrent()
         assertEquals(1, activeHolds)
 
@@ -189,11 +177,11 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `hiding the app consolidates pending diaries without waiting`() = runTest {
+    fun `hiding the app consolidates pending turns without waiting`() = runTest {
         val scheduler = scheduler()
 
         scheduler.onAppHidden()
-        scheduler.finishTurn(chat, diary(1))
+        scheduler.finishTurn(chat, pendingTurns = 1)
         runCurrent()
         assertTrue(worker.calls.isEmpty())
 
@@ -210,7 +198,7 @@ class MemoryConsolidationSchedulerTest {
         appVisible = false
         worker.gate = CompletableDeferred()
 
-        scheduler.finishTurn(chat, diary(1))
+        scheduler.finishTurn(chat, pendingTurns = 1)
         // 还没查出有没有待整理的内容就先占住保活
         assertEquals(1, activeHolds)
         advanceTimeBy(2.minutes - 1.seconds)
@@ -232,13 +220,25 @@ class MemoryConsolidationSchedulerTest {
         val scheduler = scheduler()
         appVisible = false
 
-        scheduler.finishTurn(chat, diary(1))
+        scheduler.finishTurn(chat, pendingTurns = 1)
         advanceTimeBy(1.minutes)
-        scheduler.finishTurn(chat, diary(2))
+        scheduler.finishTurn(chat, pendingTurns = 2)
         runCurrent()
         // 前一次的保活随被顶掉的定时器放开，中间没有断过
         assertEquals(1, activeHolds)
         advanceTimeBy(2.minutes + 1.seconds)
+
+        assertEquals(1, worker.calls.size)
+        assertEquals(0, activeHolds)
+    }
+
+    @Test
+    fun `reaching the turn limit while the app is hidden consolidates without waiting`() = runTest {
+        val scheduler = scheduler()
+        appVisible = false
+
+        scheduler.finishTurn(chat, pendingTurns = 3)
+        runCurrent()
 
         assertEquals(1, worker.calls.size)
         assertEquals(0, activeHolds)
@@ -258,17 +258,28 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `a failed run is reported, keeps the diary pending and is not retried on its own`() = runTest {
+    fun `one run covers every pending conversation of the store`() = runTest {
+        val scheduler = scheduler()
+
+        scheduler.finishTurn(chat, pendingTurns = 1)
+        scheduler.finishTurn(otherChat, pendingTurns = 1)
+        advanceTimeBy(2.minutes + 1.seconds)
+
+        assertEquals(listOf(setOf(chat.id, otherChat.id)), worker.calls.map { it.conversationIds })
+    }
+
+    @Test
+    fun `a failed run is reported, keeps the turns pending and is not retried on its own`() = runTest {
         val scheduler = scheduler()
         worker.failure = IllegalStateException("model unavailable")
 
-        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
+        scheduler.finishTurn(chat, pendingTurns = 3)
         advanceTimeBy(10.minutes)
 
         assertEquals(1, worker.calls.size)
         val status = scheduler.statusOf(memoryId).first()
         assertEquals("model unavailable", status.lastRun?.error)
-        assertEquals(3, status.pendingDiaries)
+        assertEquals(3, status.pendingTurns)
         assertFalse(status.running)
 
         // 切走应用、离开对话也不会再试
@@ -279,79 +290,55 @@ class MemoryConsolidationSchedulerTest {
 
         // 下一轮对话结束时连同之前的一起重试
         worker.failure = null
-        scheduler.finishTurn(chat, diary(4))
+        scheduler.finishTurn(chat, pendingTurns = 4)
         runCurrent()
         assertEquals(2, worker.calls.size)
         assertNull(scheduler.statusOf(memoryId).first().lastRun?.error)
     }
 
     @Test
-    fun `a failed run stays quiet until a new diary lands`() = runTest {
-        val scheduler = scheduler()
-        worker.failure = IllegalStateException("model unavailable")
-
-        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
-        advanceTimeBy(10.minutes)
-        assertEquals(1, worker.calls.size)
-
-        // 同一批日记又过了一轮对话：不重试，失败的那份继续等着
-        worker.failure = null
-        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
-        advanceTimeBy(10.minutes)
-        assertEquals(1, worker.calls.size)
-
-        // 新日记落盘后才重试
-        scheduler.finishTurn(chat, diary(4))
-        advanceTimeBy(1.minutes)
-        assertEquals(2, worker.calls.size)
-    }
-
-    @Test
-    fun `a diary that lands during a run is consolidated in a later run`() = runTest {
+    fun `turns that finish during a run are consolidated in a later run`() = runTest {
         val scheduler = scheduler()
         worker.gate = CompletableDeferred()
 
-        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
+        scheduler.finishTurn(chat, pendingTurns = 3)
         runCurrent()
         assertTrue(scheduler.statusOf(memoryId).first().running)
 
-        diary(4)
+        worker.pending[otherChat.id] = 1
         worker.gate!!.complete(Unit)
         runCurrent()
         assertFalse(scheduler.statusOf(memoryId).first().running)
-        // 一次只消化一份，刚落盘的这份和剩下的都还在
-        assertEquals(3, scheduler.statusOf(memoryId).first().pendingDiaries)
+        assertEquals(1, scheduler.statusOf(memoryId).first().pendingTurns)
 
         advanceTimeBy(2.minutes + 1.seconds)
 
-        assertEquals(2, worker.calls.size)
+        assertEquals(listOf(setOf(chat.id), setOf(otherChat.id)), worker.calls.map { it.conversationIds })
     }
 
     @Test
-    fun `a diary that lands while the store is being rescanned is not lost`() = runTest {
+    fun `a turn that finishes while the store is being rescanned is not lost`() = runTest {
         val scheduler = scheduler()
         worker.scanGate = CompletableDeferred()
 
-        scheduler.finishTurn(chat, diary(1), diary(2), diary(3))
+        scheduler.finishTurn(chat, pendingTurns = 3)
         runCurrent()
-        // 整理完了，正在重新查数据库；这时又落盘了一份日记，查询结果里没有它
+        // 整理完了，正在重新查数据库；这时另一个对话的一轮结束了，查询结果里没有它
         assertEquals(1, worker.calls.size)
-        diary(4)
+        scheduler.finishTurn(otherChat, pendingTurns = 1)
         runCurrent()
 
         worker.scanGate!!.complete(Unit)
         runCurrent()
-        assertTrue(scheduler.statusOf(memoryId).first().pendingDiaries > 0)
+        assertEquals(1, scheduler.statusOf(memoryId).first().pendingTurns)
         advanceTimeBy(2.minutes + 1.seconds)
 
-        assertEquals(2, worker.calls.size)
-        assertEquals(2, scheduler.statusOf(memoryId).first().pendingDiaries)
+        assertEquals(listOf(setOf(chat.id), setOf(otherChat.id)), worker.calls.map { it.conversationIds })
     }
 
     @Test
     fun `tapping organize again while it is starting does not queue a second review`() = runTest {
         val scheduler = scheduler()
-        diary(1)
         worker.scanGate = CompletableDeferred()
 
         scheduler.organize(memoryId)
@@ -367,94 +354,111 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `organizing with no pending diary does not call the model`() = runTest {
-        // 没有可消化的日记就什么都不做：唯一那份日记正整段注入上下文，
-        // 让模型照着它重写长期文件既浪费又可能写歪（见 MemoryConsolidator.consolidateStore）
+    fun `organizing the store reviews it even when no conversation is pending`() = runTest {
         val scheduler = scheduler()
 
         scheduler.organize(memoryId)
         runCurrent()
 
-        assertEquals(0, worker.calls.size)
-        assertFalse(scheduler.statusOf(memoryId).first().running)
-    }
-
-    @Test
-    fun `pending diaries found at startup are consolidated after the idle delay`() = runTest {
-        val scheduler = scheduler()
-        diary(1)
-        diary(2)
-
-        scheduler.resumePending()
-        assertEquals(2, scheduler.statusOf(memoryId).first().pendingDiaries)
-        advanceTimeBy(2.minutes + 1.seconds)
-
         assertEquals(1, worker.calls.size)
+        assertTrue(worker.calls.single().fullReview)
+        assertTrue(worker.calls.single().conversationIds.isEmpty())
     }
 
     @Test
-    fun `startup resumes every memory store that has pending diaries`() = runTest {
+    fun `pending conversations found at startup are consolidated after the idle delay`() = runTest {
         val scheduler = scheduler()
-        diary(1)
-        diary(2)
-        diary(3, memoryId = "other memory")
+        worker.pending[chat.id] = 2
 
         scheduler.resumePending()
-        assertEquals(2, scheduler.statusOf(memoryId).first().pendingDiaries)
-        assertEquals(1, scheduler.statusOf("other memory").first().pendingDiaries)
+        assertEquals(2, scheduler.statusOf(memoryId).first().pendingTurns)
         advanceTimeBy(2.minutes + 1.seconds)
 
-        assertEquals(setOf(memoryId, "other memory"), worker.calls.map { it.memoryId }.toSet())
+        assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
     }
 
     @Test
-    fun `diaries of an assistant without auto consolidation wait for a manual run`() = runTest {
+    fun `startup resumes every memory store that has pending conversations`() = runTest {
         val scheduler = scheduler()
+        worker.pending[chat.id] = 2
+        worker.pending[otherChat.id] = 1
+        worker.memoryIdOf[otherChat.id] = "other memory"
 
-        scheduler.finishTurn(chat, diary(1, automatic = false), diary(2, automatic = false), diary(3, automatic = false))
+        scheduler.resumePending()
+        assertEquals(2, scheduler.statusOf(memoryId).first().pendingTurns)
+        assertEquals(1, scheduler.statusOf("other memory").first().pendingTurns)
+        advanceTimeBy(2.minutes + 1.seconds)
+
+        assertEquals(setOf(setOf(chat.id), setOf(otherChat.id)), worker.calls.map { it.conversationIds }.toSet())
+    }
+
+    @Test
+    fun `turns of an assistant without auto consolidation wait for a manual run`() = runTest {
+        val scheduler = scheduler()
+        worker.manual += chat.id
+
+        scheduler.finishTurn(chat, pendingTurns = 3)
         runCurrent()
         scheduler.onConversationLeft(chat.id)
         scheduler.onAppHidden()
         advanceTimeBy(10.minutes)
         assertTrue(worker.calls.isEmpty())
-        assertEquals(3, scheduler.statusOf(memoryId).first().pendingDiaries)
+        assertEquals(3, scheduler.statusOf(memoryId).first().pendingTurns)
 
         scheduler.organize(memoryId)
         runCurrent()
 
-        // 手动整理逐份消化，跑完为止
-        assertEquals(3, worker.calls.size)
-        assertTrue(worker.calls.single { it.fullReview }.diaryPaths.isNotEmpty())
+        assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
+        assertTrue(worker.calls.single().fullReview)
     }
 
     @Test
-    fun `startup does not schedule stores whose pending diaries are all manual`() = runTest {
+    fun `an automatic run of a shared store leaves out conversations without auto consolidation`() = runTest {
         val scheduler = scheduler()
-        diary(1, automatic = false)
-        diary(2, automatic = false)
+        worker.manual += otherChat.id
+
+        scheduler.finishTurn(otherChat, pendingTurns = 1)
+        scheduler.finishTurn(chat, pendingTurns = 1)
+        advanceTimeBy(2.minutes + 1.seconds)
+
+        assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
+        assertEquals(1, scheduler.statusOf(memoryId).first().pendingTurns)
+        // 整理完重新查数据库时找到的也只是它，不会再排一次自动整理
+        advanceTimeBy(10.minutes)
+        assertEquals(1, worker.calls.size)
+    }
+
+    @Test
+    fun `startup does not schedule stores whose pending conversations are all manual`() = runTest {
+        val scheduler = scheduler()
+        worker.pending[chat.id] = 2
+        worker.manual += chat.id
 
         scheduler.resumePending()
         advanceTimeBy(10.minutes)
 
-        assertEquals(2, scheduler.statusOf(memoryId).first().pendingDiaries)
+        assertEquals(2, scheduler.statusOf(memoryId).first().pendingTurns)
         assertTrue(worker.calls.isEmpty())
     }
 
     @Test
-    fun `organizing keeps going until every pending diary is consolidated`() = runTest {
+    fun `organizing keeps going until every pending conversation is consolidated`() = runTest {
         val scheduler = scheduler()
-        diary(1, automatic = false)
-        diary(2, automatic = false)
-        diary(3, automatic = false)
+        val third = Conversation(assistantId = Uuid.random(), messageNodes = emptyList())
+        listOf(chat, otherChat, third).forEach {
+            worker.pending[it.id] = 1
+            worker.manual += it.id
+        }
+        worker.perRun = 1
 
         scheduler.organize(memoryId)
         runCurrent()
 
         assertEquals(3, worker.calls.size)
-        // 只有第一份顺带清理整个记忆库
+        // 只有第一批顺带清理整个记忆库
         assertEquals(listOf(true, false, false), worker.calls.map { it.fullReview })
         val status = scheduler.statusOf(memoryId).first()
-        assertEquals(0, status.pendingDiaries)
+        assertEquals(0, status.pendingTurns)
         assertFalse(status.running)
         // 之后也不会再自动整理
         advanceTimeBy(10.minutes)
@@ -462,10 +466,25 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `organizing stops once a diary makes no progress`() = runTest {
+    fun `organizing a long backlog keeps going for as long as it makes progress`() = runTest {
         val scheduler = scheduler()
-        diary(1, automatic = false)
-        diary(2, automatic = false)
+        worker.pending[chat.id] = 241
+        worker.manual += chat.id
+        worker.turnsPerRun = 12
+
+        scheduler.organize(memoryId)
+        runCurrent()
+
+        assertEquals(21, worker.calls.size)
+        assertEquals(0, scheduler.statusOf(memoryId).first().pendingTurns)
+    }
+
+    @Test
+    fun `organizing stops once a batch makes no progress`() = runTest {
+        val scheduler = scheduler()
+        worker.pending[chat.id] = 1
+        worker.pending[otherChat.id] = 1
+        worker.manual += chat.id
         worker.stuck = true
 
         scheduler.organize(memoryId)
@@ -478,8 +497,9 @@ class MemoryConsolidationSchedulerTest {
     @Test
     fun `a failed batch stops organizing`() = runTest {
         val scheduler = scheduler()
-        diary(1, automatic = false)
-        diary(2, automatic = false)
+        worker.pending[chat.id] = 1
+        worker.pending[otherChat.id] = 1
+        worker.perRun = 1
         worker.failure = IllegalStateException("model unavailable")
 
         scheduler.organize(memoryId)

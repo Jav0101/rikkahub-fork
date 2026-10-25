@@ -1229,6 +1229,8 @@ class ChatService(
         // 新会话直接落库，打开时再从数据库加载
         val forkConversation = conversationStore.prepareWrite()(fork)
         conversationRepo.insertConversation(forkConversation)
+        // 复制过来的轮次由原对话负责整理，这里标记为已整理，避免做梦时再整理一遍
+        memoryConsolidationScheduler.onConversationForked(forkConversation)
         return forkConversation
     }
 

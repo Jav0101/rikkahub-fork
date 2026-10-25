@@ -80,24 +80,30 @@ class MemoryPromptTest {
     }
 
     @Test
-    fun `consolidation input carries the memory state and the diary being processed`() {
-        val input = buildMemoryConsolidationInput(files = listOf(profile, food), diary = diary)
+    fun `consolidation input carries the memory state and each conversation's new turns`() {
+        val conversation = MemoryConsolidationConversation(
+            id = "c-1",
+            title = "搬家",
+            recentContext = "[USER #2]: What about the weather",
+            newTurns = "[USER #4]: I moved to Hangzhou",
+        )
+
+        val input = buildMemoryConsolidationInput(files = listOf(profile, food), conversations = listOf(conversation))
 
         assertEquals("- [stated] Name is Lin", input.block("profile"))
         assertTrue(input.block("memory_listing").startsWith("/topics/food.md"))
-        assertTrue(input.contains("<diary date=\"2026-10-22\">"))
-        assertTrue(input.block("diary").contains("早上去了医院"))
-        // 对话原文不再进整理：压缩时已经写成日记了
-        assertFalse(input.contains("<conversation"))
-        assertFalse(input.contains("<new_turns"))
+        assertEquals("<conversation id=\"c-1\" title=\"搬家\">", input.lineSequence().elementAt(input.lineSequence().indexOfFirst { it.startsWith("<conversation") }))
+        assertEquals("(none is not expected here)".let { "[USER #4]: I moved to Hangzhou" }, input.block("new_turns"))
+        // 日记由压缩写入、只注入主对话，不进整理
+        assertFalse(input.contains("<diary"))
     }
 
     @Test
-    fun `consolidation input says so when there is no diary`() {
-        val input = buildMemoryConsolidationInput(files = listOf(profile), diary = null)
+    fun `consolidation input says so when there is nothing new`() {
+        val input = buildMemoryConsolidationInput(files = listOf(profile), conversations = emptyList())
 
-        assertTrue(input.endsWith("(no diary)"))
-        assertFalse(input.contains("<diary"))
+        assertTrue(input.endsWith("(no new conversation turns)"))
+        assertFalse(input.contains("<conversation"))
     }
 
     @Test
@@ -114,7 +120,7 @@ class MemoryPromptTest {
             updatedAt = 0,
         )
 
-        val input = buildMemoryConsolidationInput(files = listOf(profile, recall), diary = diary)
+        val input = buildMemoryConsolidationInput(files = listOf(profile, recall), conversations = emptyList())
 
         // 召回库只追加、不查重，整理时既不注入也不让模型读
         assertFalse(input.contains("她说头有点疼"))
@@ -170,8 +176,17 @@ class MemoryPromptTest {
         // 只追加：不给它改写召回库的口子，后台的思考量才不会炸
         assertTrue(prompt.contains("只追加"))
         assertFalse(prompt.contains("memory_str_replace the old one"))
-        // conversation_search 暂时不对后台开放
-        assertFalse(prompt.contains("conversation_search"))
+    }
+
+    @Test
+    fun `the consolidation prompt works on conversation turns, not on the diary`() {
+        val prompt = buildMemoryConsolidationPrompt(fullReview = false)
+
+        // 做梦读的是上次整理之后的新轮次（对话原文），日记只注入主对话
+        assertTrue(prompt.contains("<new_turns>"))
+        assertTrue(prompt.contains("conversation_read"))
+        assertFalse(prompt.contains("## Reading the diary"))
+        assertFalse(prompt.contains("one day's diary"))
     }
 
     @Test
