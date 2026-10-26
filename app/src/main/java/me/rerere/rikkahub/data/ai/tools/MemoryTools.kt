@@ -15,13 +15,11 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.rikkahub.data.ai.MemoryRecall
 import me.rerere.rikkahub.data.ai.RECALL_PATH
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
 import java.time.Instant
-import java.time.LocalDate
 
 object MemoryToolNames {
     const val READ = "memory_read"
@@ -55,25 +53,17 @@ const val MEMORY_CHAT_WRITE_HINT =
  *
  * 何时读、何时写由 system prompt 里的记忆片段约束，这里只描述每个工具本身。
  *
- * [onRecallWrite] 在写工具成功改动了 /recall.md 之后调用：主对话用它补向量索引。
- *
  * [writeHint] 会附加到写工具的 description 上。主对话传 [MEMORY_CHAT_WRITE_HINT]，后台整理不传
  * （那边的工作就是主动写记忆）。模型对工具描述的敏感度高于 system prompt，"别乱写"这句话
  * 挂在工具上比写在提示词里管用。
  *
- * [allowRecallWrite] 为 false 时写 /recall.md 直接报错：主对话只维护 profile/preferences/topics，
- * 召回库由后台整理独占，免得聊天模型随手往里塞东西。
- *
- * [recallStampDate] 是给 /recall.md 的行首日期盖章用的日期。后台整理按"这一天的日记的日期"传，
- * 不让模型自己写日期。
+ * /recall.md 是纯自动维护的：条目由压缩对话时的主模型顺手写下，再由代码直接落盘，
+ * 所以这里四个写工具一律碰不到它（读也读不到）。
  */
 fun buildMemoryTools(
     repository: MemoryRepository,
     assistantId: String,
-    onRecallWrite: suspend () -> Unit = {},
     writeHint: String = "",
-    allowRecallWrite: Boolean = true,
-    recallStampDate: LocalDate = LocalDate.now(),
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
@@ -139,13 +129,11 @@ fun buildMemoryTools(
         },
         execute = toolBody@{ args ->
             val path = args.string("path")
-            recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
+            recallRefusal(path)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val content = args.string("content")
-            val result = guarded(content) {
-                repository.writeFile(assistantId, path, stampRecall(path, content, recallStampDate), args.string("if_version"))
-            }
-            notifyRecallWrite(path, result, onRecallWrite)
-            result.toToolOutput(path)
+            guarded(content) {
+                repository.writeFile(assistantId, path, content, args.string("if_version"))
+            }.toToolOutput(path)
         }
     ),
     Tool(
@@ -167,19 +155,17 @@ fun buildMemoryTools(
         },
         execute = toolBody@{ args ->
             val path = args.string("path")
-            recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
+            recallRefusal(path)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val newStr = args.string("new_str")
-            val result = guarded(newStr) {
+            guarded(newStr) {
                 repository.replaceInFile(
                     assistantId = assistantId,
                     path = path,
                     oldStr = args.string("old_str"),
-                    newStr = stampRecall(path, newStr, recallStampDate),
+                    newStr = newStr,
                     ifVersion = args.string("if_version"),
                 )
-            }
-            notifyRecallWrite(path, result, onRecallWrite)
-            result.toToolOutput(path)
+            }.toToolOutput(path)
         }
     ),
     Tool(
@@ -193,8 +179,8 @@ fun buildMemoryTools(
                     put(
                         "if_version",
                         stringSchema(
-                            "Optional. Pass an empty string to skip the version check (the recall index is " +
-                                "appended without reading); otherwise the version returned by the most recent read or write"
+                            "Optional. Pass an empty string to skip the version check when you do not have " +
+                                "the version at hand; otherwise the version returned by the most recent read or write"
                         )
                     )
                 },
@@ -203,30 +189,17 @@ fun buildMemoryTools(
         },
         execute = toolBody@{ args ->
             val path = args.string("path")
-            recallRefusal(path, allowAppend = allowRecallWrite, isAppend = true)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
+            recallRefusal(path)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val content = args.string("content")
             if (content.isBlank()) error("content must not be blank")
-            val result = guarded(content) {
-                val stamped = stampRecall(path, content, recallStampDate)
-                // 召回库第一次写入时文件还不存在，append 会失败，这里顺手建出来
-                if (isRecall(path) && repository.getFile(assistantId, path) == null) {
-                    repository.writeFile(
-                        assistantId = assistantId,
-                        path = path,
-                        content = "$stamped\n",
-                        ifVersion = MemoryRepository.NEW_FILE_VERSION,
-                    )
-                } else {
-                    repository.appendToFile(
-                        assistantId = assistantId,
-                        path = path,
-                        line = stamped,
-                        ifVersion = args.string("if_version")?.takeIf { it.isNotBlank() },
-                    )
-                }
-            }
-            notifyRecallWrite(path, result, onRecallWrite)
-            result.toToolOutput(path)
+            guarded(content) {
+                repository.appendToFile(
+                    assistantId = assistantId,
+                    path = path,
+                    line = content,
+                    ifVersion = args.string("if_version")?.takeIf { it.isNotBlank() },
+                )
+            }.toToolOutput(path)
         }
     ),
     Tool(
@@ -243,10 +216,8 @@ fun buildMemoryTools(
         },
         execute = toolBody@{ args ->
             val path = args.string("path")
-            recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
-            val result = repository.deleteFile(assistantId, path, args.string("if_version"))
-            notifyRecallWrite(path, result, onRecallWrite)
-            result.toToolOutput(path)
+            recallRefusal(path)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
+            repository.deleteFile(assistantId, path, args.string("if_version")).toToolOutput(path)
         }
     ),
     Tool(
@@ -261,9 +232,9 @@ fun buildMemoryTools(
         },
         execute = toolBody@{ args ->
             val prefix = (args.jsonObject["path_prefix"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            // /recall.md 是只追加的召回索引：不进 memory_listing，模型也不需要读它。
-            // 文件还在库里，只是不通过工具暴露，免得列出来引诱模型去读。
-            // 日记同理：它由压缩写入、由后台整理整段消费
+            // /recall.md 由压缩流程自动维护：不进 memory_listing，也不通过工具暴露。
+            // 文件还在库里，只是不列出来引诱模型去读写。
+            // 日记同理：它由压缩写入、整段注入上下文
             val files = repository.getFiles(assistantId)
                 .filter { it.path.startsWith(prefix) && !isRecall(it.path) && !it.isDiary }
             toolOutput {
@@ -303,31 +274,10 @@ private fun isDiary(path: String): Boolean = MemoryFile.normalizePath(path)?.let
     it.startsWith("${MemoryFile.DIARY_DIR}/")
 } ?: false
 
-/** recall 只接受 memory_append；主对话（allowAppend=false）连 append 都不给 */
-private fun recallRefusal(path: String, allowAppend: Boolean, isAppend: Boolean): String? {
+/** /recall.md 由压缩流程直接写盘，模型手里没有任何入口 */
+private fun recallRefusal(path: String): String? {
     if (!isRecall(path)) return null
-    if (!isAppend) return "/recall.md only accepts memory_append; it is never rewritten, merged or deleted."
-    if (!allowAppend) {
-        return "/recall.md is maintained by the background memory process; do not write it during the conversation."
-    }
-    return null
-}
-
-/** /recall.md 的行首日期由系统盖章：模型写进来的日期一律剥掉，换成 [date] */
-private fun stampRecall(path: String, content: String, date: LocalDate): String {
-    if (!isRecall(path)) return content
-    // 空串是"删掉这一行"的正常写法（str_replace 把 new_str 留空），原样放行
-    if (content.isBlank()) return content
-    // 只写了个文件头、或者整行都是分隔符时清成了空串：报错让模型在同一轮里重试，
-    // 比默默写进一个空行好
-    return MemoryRecall.stamp(content, date).ifEmpty {
-        error("content has no entries once the file header and dates are removed")
-    }
-}
-
-/** 写工具真的改动了 /recall.md 时通知调用方（冲突或被拒时不算） */
-private suspend fun notifyRecallWrite(path: String, result: MemoryWriteResult, onRecallWrite: suspend () -> Unit) {
-    if (result is MemoryWriteResult.Success && isRecall(path)) onRecallWrite()
+    return "/recall.md is filled automatically when the conversation is compressed; the memory tools cannot read or change it."
 }
 
 private fun JsonElement.string(key: String): String =

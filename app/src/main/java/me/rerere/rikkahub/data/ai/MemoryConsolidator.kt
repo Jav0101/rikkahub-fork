@@ -195,11 +195,10 @@ class MemoryConsolidator(
             ?: error("No model available")
         val providerSetting = model.findProvider(settings.providers) ?: error("Provider not found")
         // 自动整理只增改；删文件只在用户手动要求清理整个记忆库时才允许。
-        // recall 只由这里写：主对话那边传的是 allowRecallWrite = false
+        // 召回库不归这里：条目由压缩对话时的主模型写下，代码直接落盘
         val tools = buildMemoryTools(
             repository = memoryRepository,
             assistantId = memoryId,
-            allowRecallWrite = true,
         ).filter { fullReview || it.name != MemoryToolNames.DELETE } +
             createMemoryConversationTools(conversationRepo, assistantIds)
         val persona = assistants.first()
