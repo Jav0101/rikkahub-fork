@@ -94,6 +94,17 @@ class MemoryPromptTest {
     }
 
     @Test
+    fun `static rules precede the store and the diary sits at the very end`() {
+        val prompt = buildMemoryPrompt(listOf(profile, food, diary), today)
+
+        // 规则与格式在前、记忆文件居中、日记殿后：压缩改日记时系统提示词的缓存断点最晚
+        assertTrue(prompt.indexOf("## When to read") < prompt.indexOf("<profile version="))
+        assertTrue(prompt.indexOf("<memory_format>") < prompt.indexOf("<profile version="))
+        assertTrue(prompt.indexOf("<memory_listing>") < prompt.indexOf("<diary date="))
+        assertTrue(prompt.trimEnd().endsWith("</diary>\n</memory_system>"))
+    }
+
+    @Test
     fun `consolidation input carries the memory state and each conversation's new turns`() {
         val conversation = MemoryConsolidationConversation(
             id = "c-1",

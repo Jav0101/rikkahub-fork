@@ -223,15 +223,15 @@ class ChatRequestFactory(
                     append(effectiveSystemPrompt)
                 }
 
+                // 工具prompt（静态，放在记忆块之前；记忆块末尾的日记随压缩变化，越靠后缓存断点越晚）
+                turn.tools.forEach { tool ->
+                    appendLine()
+                    append(tool.systemPrompt(turn.model, messages))
+                }
                 // 记忆
                 if (assistant.enableMemory) {
                     appendLine()
                     append(buildMemoryPrompt(turn.memories))
-                }
-                // 工具prompt
-                turn.tools.forEach { tool ->
-                    appendLine()
-                    append(tool.systemPrompt(turn.model, messages))
                 }
             }
             if (system.isNotBlank()) {

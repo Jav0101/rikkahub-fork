@@ -125,8 +125,6 @@ private val MEMORY_SYSTEM_INTRO = """
     <diary> is the day before this one, gathered into a memory — what the user said, did, planned or felt, still close enough to be on their mind.
 
     You never have to announce that you remember: memory is background that makes an answer feel lived-in, and it stays out of the way when it is not relevant.
-
-    ## Current memory
 """.trimIndent()
 
 private val MEMORY_SYSTEM_RULES = """
@@ -138,7 +136,7 @@ private val MEMORY_SYSTEM_RULES = """
     - If a question touches the user's own world (their projects, plans, people they have mentioned, a decision they are weighing) and the listing has a file whose description is relevant, call memory_read before answering. When you need several files, pass all the paths in one call.
     - Do not read for general questions anyone might ask, even when a file's topic is close.
     - Before saying "I don't know anything about X", read the files that could be relevant.
-    - profile, preferences and the diary are already above; do not read them again. Their version attribute can be passed as if_version directly.
+    - profile, preferences and the diary are handed to you in full; do not read them again. Their version attribute can be passed as if_version directly.
 
     ## When to write
 
@@ -230,17 +228,20 @@ internal fun buildMemoryConsolidationPrompt(fullReview: Boolean, persona: String
     append(MEMORY_RECALL_PROMPT)
 }
 
-/** 主对话 system prompt 里的记忆片段：全文注入 profile、preferences 和昨天的日记，其余文件只给清单 */
+/** 主对话 system prompt 里的记忆片段：规则与格式在前（静态），profile、preferences、清单居中，
+ *  日记殿后——它是整块里唯一随压缩变化的部分，放最末，系统提示词的缓存断点最晚 */
 internal fun buildMemoryPrompt(files: List<MemoryFile>, today: LocalDate = LocalDate.now()): String = buildString {
     appendLine("<memory_system>")
     appendLine(MEMORY_SYSTEM_INTRO)
     appendLine()
-    appendMemoryState(files, today)
-    appendLine()
     appendLine(MEMORY_SYSTEM_RULES)
-    appendLine("</memory_system>")
     appendLine()
     append(MEMORY_FORMAT_CHAT)
+    appendLine()
+    appendLine("## Current memory")
+    appendLine()
+    appendMemoryState(files, today)
+    appendLine("</memory_system>")
 }
 
 /** 后台整理的输入：当前记忆文件（用来查重），以及各个对话里上次整理之后新增的轮次 */
@@ -285,17 +286,6 @@ private fun StringBuilder.appendMemoryState(
     appendPinnedFile("profile", files.find { it.path == MemoryFile.PROFILE_PATH })
     appendLine()
     appendPinnedFile("preferences", files.find { it.path == MemoryFile.PREFERENCES_PATH })
-    if (includeDiary) {
-        // 注入"今天之前最新一篇"作为保底；今天又压缩过就再加上今天这篇（时间序）。
-        // 一天内多次压缩累计进同一个文件，所以最多两篇；昨天的日记断档时保底自然前移。
-        val diaries = files.filter { it.isDiary }.sortedByDescending { MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN }
-        val todays = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) == today }
-        val baseline = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) < today }
-        listOfNotNull(baseline, todays).forEach {
-            appendLine()
-            appendDiary(it)
-        }
-    }
     appendLine()
     appendLine("<memory_listing>")
     val listed = files.filter {
@@ -310,6 +300,18 @@ private fun StringBuilder.appendMemoryState(
         listed.forEach { appendLine(it.toListingLine()) }
     }
     appendLine("</memory_listing>")
+    if (includeDiary) {
+        // 注入"今天之前最新一篇"作为保底；今天又压缩过就再加上今天这篇（时间序）。
+        // 一天内多次压缩累计进同一个文件，所以最多两篇；昨天的日记断档时保底自然前移。
+        // 日记放在记忆块最末：它是系统提示词里唯一随压缩变化的部分，越靠后，缓存断点越晚。
+        val diaries = files.filter { it.isDiary }.sortedByDescending { MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN }
+        val todays = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) == today }
+        val baseline = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) < today }
+        listOfNotNull(baseline, todays).forEach {
+            appendLine()
+            appendDiary(it)
+        }
+    }
 }
 
 /** 一天日记的全文；日记不进清单、不通过工具读，只在这里整段交给主对话 */
