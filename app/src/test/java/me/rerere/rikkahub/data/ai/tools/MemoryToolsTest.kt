@@ -133,28 +133,45 @@ class MemoryToolsTest {
     }
 
     @Test
-    fun `the recall index is closed to every memory tool`() = runBlocking {
-        // 召回库由压缩流程直接写盘，模型手里没有任何入口
+    fun `the recall index can be appended to but never read back`() = runBlocking {
         val appended = call(MemoryToolNames.APPEND) {
             put("path", "/recall.md")
             put("content", "- 她说头有点疼")
             put("if_version", "")
         }
-        val written = call(MemoryToolNames.WRITE) {
+        assertNull(appended["error"])
+        assertTrue(repository.getFile("assistant", "/recall.md")!!.content.startsWith("- ("))
+        // recall 只由检索注入，读工具看不见它
+        val read = call(MemoryToolNames.READ) { put("path", buildJsonArray { add("/recall.md") }) }
+        assertTrue(read.getValue("files").jsonArray.isEmpty())
+        assertEquals(listOf("/recall.md"), read.getValue("not_found").jsonArray.map { it.jsonPrimitive.content })
+        assertFalse(call(MemoryToolNames.LIST) {}.toString().contains("/recall.md"))
+    }
+
+    @Test
+    fun `the chat side cannot touch the recall index at all`() = runBlocking {
+        val chatTools = buildMemoryTools(repository, "assistant", allowRecallWrite = false)
+            .associateBy { it.name }
+
+        suspend fun chatCall(name: String, args: JsonObjectBuilder.() -> Unit): JsonObject {
+            val output = chatTools.getValue(name).execute(buildJsonObject(args))
+            return Json.parseToJsonElement((output.single() as UIMessagePart.Text).text).jsonObject
+        }
+
+        val appended = chatCall(MemoryToolNames.APPEND) {
+            put("path", "/recall.md")
+            put("content", "- 她说头有点疼")
+            put("if_version", "")
+        }
+        val written = chatCall(MemoryToolNames.WRITE) {
             put("path", "/recall.md")
             put("content", "- 她说头有点疼")
             put("if_version", "new")
         }
 
-        assertTrue(appended.string("error")!!.contains("compressed"))
-        assertTrue(written.string("error")!!.contains("compressed"))
-
-        // 读也看不见：文件在库里，只是不通过工具暴露
-        repository.writeFile("assistant", "/recall.md", "- (2026-10-26) 她说头有点疼")
-        val read = call(MemoryToolNames.READ) { put("path", buildJsonArray { add("/recall.md") }) }
-        assertTrue(read.getValue("files").jsonArray.isEmpty())
-        assertEquals(listOf("/recall.md"), read.getValue("not_found").jsonArray.map { it.jsonPrimitive.content })
-        assertFalse(call(MemoryToolNames.LIST) {}.toString().contains("/recall.md"))
+        assertTrue(appended.string("error")!!.contains("background memory process"))
+        assertTrue(written.string("error")!!.contains("only accepts memory_append"))
+        assertTrue(repository.getFiles("assistant").isEmpty())
     }
 
     @Test

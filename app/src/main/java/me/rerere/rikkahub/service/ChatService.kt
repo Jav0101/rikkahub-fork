@@ -42,17 +42,11 @@ import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
-import me.rerere.rikkahub.data.ai.MemoryRecall
-import me.rerere.rikkahub.data.ai.RECALL_PATH
-import me.rerere.rikkahub.data.ai.RecallVectorStore
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
-import me.rerere.rikkahub.data.ai.prompts.splitRecallBlock
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
-import me.rerere.rikkahub.data.ai.tools.findForbiddenMemoryContent
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
-import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.event.AppEvent
@@ -129,7 +123,6 @@ class ChatService(
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
     private val memoryRepository: MemoryRepository,
-    private val recallVectorStore: RecallVectorStore,
 ) {
     /** 一轮生成的结果 */
     private sealed interface TurnResult {
@@ -872,20 +865,11 @@ class ChatService(
                 ),
             )
 
-            // 主模型顺手写下的短期事实单独成块，不能留在摘要正文里：
-            // 日记是给人读的叙事，混进一截清单会毁掉它
-            val (summaryText, recallEntries) = splitRecallBlock(summary)
-
             // 压缩产物落到当天的日记里：后台整理读日记，不读对话原文。
             // 先写日记再插检查点——写失败就整个失败，不会出现"摘要没了、指针还在"的窟窿。
             val assistant = settings.getAssistantOf(conversation)
             if (assistant.enableMemory) {
-                if (summaryText.isNotBlank()) {
-                    appendDiary(assistant.memoryId, LocalDate.now(), summaryText)
-                }
-                // 召回库写入是尽力而为：它挂了不该连带压缩失败
-                runCatching { appendRecall(assistant.memoryId, recallEntries, settings) }
-                    .onFailure { Logging.log(TAG, "append recall ${assistant.memoryId}: $it") }
+                appendDiary(assistant.memoryId, LocalDate.now(), summary)
             }
 
             // 原消息原样保留，摘要插在压缩范围的最后一条消息之后。摘要生成期间对话可能已变化，
@@ -897,7 +881,7 @@ class ChatService(
                     // 开了记忆：检查点只留一行指针，旧摘要已经进了日记，再让新摘要吞掉旧摘要的话，
                     // 每天的日记会变成累积文本，整理时反复写同一条
                     // 没开记忆：行为和原版一致，摘要正文就放在检查点里
-                    summary = if (assistant.enableMemory) COMPRESSED_PLACEHOLDER else summaryText,
+                    summary = if (assistant.enableMemory) COMPRESSED_PLACEHOLDER else summary,
                 ) ?: throw IllegalStateException(context.getString(R.string.chat_page_compress_conversation_changed))
                 updated.copy(chatSuggestions = emptyList())
             }
@@ -921,38 +905,8 @@ class ChatService(
             check(result is MemoryWriteResult.Success) { "failed to write $path: $result" }
         }
 
-    /**
-     * 把压缩时主模型顺手写下的短期事实追加进 /recall.md。
-     *
-     * 行首日期由 [MemoryRecall.stamp] 盖章（模型写的日期一律剥掉），证件号、卡号这类内容逐行拦掉——
-     * 一条脏数据不该带走整块。写完顺手补向量索引，新条目下一轮就能被检索到。
-     */
-    private suspend fun appendRecall(memoryId: String, entries: String, settings: Settings) =
-        withContext(Dispatchers.IO) {
-            val kept = entries.lineSequence()
-                .map { it.trim().trimStart('-', '*', '·').trim() }
-                .filter { it.isNotEmpty() && findForbiddenMemoryContent(it) == null }
-                .joinToString("\n")
-            if (kept.isBlank()) return@withContext
-            val stamped = MemoryRecall.stamp(kept)
-            if (stamped.isBlank()) return@withContext
-
-            val existing = memoryRepository.getFile(memoryId, RECALL_PATH)
-            val result = if (existing == null) {
-                memoryRepository.writeFile(memoryId, RECALL_PATH, stamped, MemoryRepository.NEW_FILE_VERSION)
-            } else {
-                // 只追加、不读：if_version 传 null 跳过版本校验，跟原来 append 工具的语义一致
-                memoryRepository.appendToFile(memoryId, RECALL_PATH, stamped, ifVersion = null)
-            }
-            check(result is MemoryWriteResult.Success) { "failed to write $RECALL_PATH: $result" }
-
-            if (settings.vectorRecallEnabled) {
-                runCatching { recallVectorStore.syncAfterConsolidation(memoryId) }
-                    .onFailure { Logging.log(TAG, "sync recall vectors $memoryId: $it") }
-            }
-        }
-
     // ---- 聊天页配置 ----
+
     /**
      * 聊天页对助手的修改：会话持有的字段只改当前会话，其余写回助手设置。
      *

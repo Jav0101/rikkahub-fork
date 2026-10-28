@@ -15,8 +15,8 @@ private const val MAX_DIARY_CHARS = 20_000
  * 写记忆文件的格式规则，主对话与后台整理共用同一份措辞。
  *
  * 主对话只在用户明确要求时动笔，所以这里只留"写哪儿、长什么样、什么不能写、怎么改"。
- * 一条事实该不该记（写前判断）只有后台整理用得上，由 [MEMORY_FORMAT_BACKGROUND] 单独拼在后面。
- * 短期召回库不在任何提示词里：它由压缩对话时的主模型顺手写下，见 CompressPrompt。
+ * 什么时候该记（Calibration）和短期召回库（Recall index）只有后台整理用得上，
+ * 由 [MEMORY_FORMAT_BACKGROUND] 单独拼在后面。
  */
 private val MEMORY_WRITE_FORMAT = """
     ## Where it goes
@@ -68,32 +68,54 @@ private val MEMORY_WRITE_FORMAT = """
     - When a file approaches its size limit, merge duplicates and drop outdated details instead of squeezing more in.
 """.trimIndent()
 
-// 只有后台整理需要：一条事实要不要写进长期文件。
-// 召回库已经整块交给压缩时的主模型，这里不再判断"进文件还是进召回库"
+// 只有后台整理需要：一条事实该进文件还是召回库
 private val MEMORY_TRIAGE = """
     ## 写前判断
 
-    写任何一条之前问一句：一个月后这条还成立吗？
+    写任何一条之前，按顺序问：
 
-    - 成立，写进文件。长期的关系、住址、工作、角色、进行中的项目，第一次提到就记。
-    - 不成立，就别写。今天做了什么、临时的心情、还没定下的计划、刚许下的承诺，那些由压缩对话时的主模型另外收进召回库，不归你管。
+    1. 这是今天才有的状态吗——今天做了什么、临时的心情、还没定下的计划、刚许下的承诺？是，进召回库。
+    2. 不是。那一个月后这条还成立吗？不成立，进召回库。
+    3. 成立，进文件。长期的关系、住址、工作、角色、进行中的项目，第一次提到就记。
+    4. 一条事实两边都像，就两边都写。
 
     措辞跟着证据走：提过一次就写"提过一次 X"，不要写"X 爱好者"。用不容易过时的说法："上午基本都在开会"比"10:00-10:15 站会"活得久。
 """.trimIndent()
 
-// 主对话拿到的格式规则：完整版的严格子集，没有 Calibration，也没有召回库
+// 只有后台整理需要：短期召回库。内容作为 <recall> 直接给它，所以这里只讲粒度和日期
+private val MEMORY_RECALL_INDEX = """
+    ## Recall index (/recall.md)
+
+    The short-lived side of the store: things that expire within days.
+
+    - 粒度细：一条只写一件事，两三句以内。
+    - 不写相对时间："刚刚""今天""马上""最近""前几天"都不要出现。日期由系统盖章；早晚只在日记写明的时候才写"上午""傍晚"。
+    - 只追加：memory_append，一次调用写完，if_version 传空串。
+
+    Good:
+    - 她说头有点疼，改用听语音而不是看屏幕
+    - 她给登录页选了莫兰迪绿，周六之前要
+    Bad:
+    - 她最近在忙前端 — 概括过头，项目名这个钩子没了
+    - 她说"那就这样吧" — 半句话，单独看不知所云
+    - 她刚刚吃了一个火龙果 — "刚刚"过几天就说不通了
+""".trimIndent()
+
+// 主对话拿到的格式规则：完整版的严格子集，没有 Calibration，也没有 recall
 private val MEMORY_FORMAT_CHAT: String = buildString {
     appendLine("<memory_format>")
     appendLine(MEMORY_WRITE_FORMAT)
     append("</memory_format>")
 }
 
-// 后台整理拿到的格式规则：共用部分 + 写前判断
+// 后台整理拿到的格式规则：共用部分 + 比例尺 + 召回库
 private val MEMORY_FORMAT_BACKGROUND: String = buildString {
     appendLine("<memory_format>")
     appendLine(MEMORY_WRITE_FORMAT)
     appendLine()
     appendLine(MEMORY_TRIAGE)
+    appendLine()
+    appendLine(MEMORY_RECALL_INDEX)
     append("</memory_format>")
 }
 
@@ -146,9 +168,9 @@ private val MEMORY_CONSOLIDATION_WORKFLOW = """
 
     1. List the facts the user stated in <new_turns> that pass the "only what the user said" test. Extract only from what the user said; what the assistant said only helps you understand what the user was responding to. <recent_context> is for understanding only.
     2. Drop anything the files already have. A rephrasing counts as already there.
-    3. Split the rest with one question: will this still hold in three months? Yes -> write it to the file for its topic. No -> drop it; the recall index is not yours to fill.
+    3. Split the rest with one question: will this still hold in three months? Yes -> a file. No -> /recall.md. If it looks like both, write it to both.
     4. For existing files: memory_read first, then memory_str_replace or memory_append. For new files: memory_write with if_version="new". The version attribute on profile and preferences can be passed as if_version directly.
-    5. Only touch files you are adding new facts to. While you are in such a file you may also merge lines that say the same thing and correct lines the new turns made outdated. Leave every other file alone.
+    5. Only touch files you are adding new facts to. While you are in such a file you may also merge lines that say the same thing and correct lines the new turns made outdated. Leave every other file alone. Then put the short-lived facts into /recall.md with one memory_append call, if_version passed as an empty string. /recall.md is the exception to the merge-and-fix licence: that file is append-only, never rewritten or pruned.
 
     ## Reading the conversations
 
@@ -170,14 +192,21 @@ private val MEMORY_FULL_REVIEW_PROMPT = """
     - Fix a description or aliases that no longer match the file's content.
     - Call memory_delete only for a file left with no entries after its lines were moved.
 
-    Leave the recall index alone; it is filled when the conversation is compressed. Rule 5 of the workflow does not apply to this part. Everything else does: do not drop a fact because it looks unimportant, do not rewrite wording that is already fine, and do not add anything that is not already in the store or in the new turns. Changing nothing is a valid outcome.
+    Leave the recall index alone; it rolls over on its own. Rule 5 of the workflow does not apply to this part. Everything else does: do not drop a fact because it looks unimportant, do not rewrite wording that is already fine, and do not add anything that is not already in the store or in the new turns. Changing nothing is a valid outcome.
+""".trimIndent()
+
+// 短期召回库：写入规则在 MEMORY_FORMAT_BACKGROUND 的 Recall index 一节，
+// 这里只保留 FORMAT 替代不了的东西——"先处理完常规文件再动 recall"这个工作流顺序
+private val MEMORY_RECALL_PROMPT = """
+    ## Recall index
+
+    After handling the regular files, handle /recall.md as described in <memory_format>:
+    append the short-lived facts from the new turns there, in one call.
 """.trimIndent()
 
 /**
  * 后台记忆整理的 system prompt；[fullReview] 时除了提取新事实，还把整个记忆库清理一遍，
  * [persona] 非空时把助手的角色设定作为判断依据（用户打开"整理时参考角色设定"才有值）
- *
- * 召回库不在这里：它由压缩对话时的主模型顺手写下，后台只维护长期文件
  */
 internal fun buildMemoryConsolidationPrompt(fullReview: Boolean, persona: String? = null): String = buildString {
     appendLine(MEMORY_CONSOLIDATION_INTRO)
@@ -194,6 +223,9 @@ internal fun buildMemoryConsolidationPrompt(fullReview: Boolean, persona: String
         appendLine()
         append(MEMORY_FULL_REVIEW_PROMPT)
     }
+    appendLine()
+    appendLine()
+    append(MEMORY_RECALL_PROMPT)
 }
 
 /** 主对话 system prompt 里的记忆片段：规则与格式在前（静态），profile、preferences、清单居中，

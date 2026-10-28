@@ -191,15 +191,16 @@ class MemoryPromptTest {
     }
 
     @Test
-    fun `the consolidation prompt has the triage but no recall rules`() {
+    fun `the consolidation prompt carries the triage and the recall rules`() {
         val prompt = buildMemoryConsolidationPrompt(fullReview = false)
 
         assertTrue(prompt.contains("## 写前判断"))
+        assertTrue(prompt.contains("Recall index"))
+        assertTrue(prompt.contains("memory_append"))
         assertTrue(prompt.contains("## Where it goes"))
-        // 召回库整块交给压缩时的主模型，后台只管长期文件
-        assertFalse(prompt.contains("Recall index"))
-        assertFalse(prompt.contains("/recall.md"))
-        assertFalse(prompt.contains("只追加"))
+        // 只追加：不给它改写召回库的口子，后台的思考量才不会炸
+        assertTrue(prompt.contains("只追加"))
+        assertFalse(prompt.contains("memory_str_replace the old one"))
     }
 
     @Test
