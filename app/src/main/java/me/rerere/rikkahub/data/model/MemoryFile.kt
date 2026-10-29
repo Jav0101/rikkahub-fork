@@ -21,6 +21,16 @@ data class MemoryFile(
     /** frontmatter 里的一句话描述，用于清单 */
     val description: String get() = frontmatter["description"]?.trim().orEmpty()
 
+    /** frontmatter 里的任意一个文本字段；没有或不是文本时返回 null */
+    fun meta(key: String): String? = frontmatter[key]?.trim()?.ifEmpty { null }
+
+    /** frontmatter 里的任意一个数字字段；YAML 会按大小解析成 Int/Long，统一转成 Long */
+    fun metaLong(key: String): Long? = when (val value = frontmatter.toMap()[key]) {
+        is Number -> value.toLong()
+        is String -> value.trim().toLongOrNull()
+        else -> null
+    }
+
     val aliases: List<String> get() = frontmatter.getList("aliases")
 
     /** 去掉 frontmatter 后的正文 */
@@ -74,15 +84,31 @@ data class MemoryFile(
         const val DIARY_DIR = "/diary"
         const val MAX_BYTES = 48 * 1024
         private const val MAX_PATH_LENGTH = 128
+        private val blockSuffixRegex = Regex("""(-\d{1,6})+""")
 
-        /** 某一天的日记路径 */
+        /** 某一天的日记路径；一天一个文件的老格式，只有升级前写下的日记还长这样 */
         fun diaryPathOf(date: LocalDate): String = "$DIARY_DIR/$date.md"
 
-        /** 日记路径对应的日期，不是日记时返回 null */
+        /** 压缩块的路径：一天可以有多个块，名字是「日期-时分秒」 */
+        fun blockPathOf(name: String): String = "$DIARY_DIR/$name.md"
+
+        /**
+         * 日记路径对应的日期，不是日记时返回 null。
+         *
+         * 认两种名字：`2026-10-29`（老的按天日记）和 `2026-10-29-143012`（压缩块）。
+         * 只取前十个字符解析日期，剩下的部分不参与判断——但前缀必须是完整日期，
+         * 否则像 `notes-2026-10-29.md` 这种普通文件会被误当日记藏起来。
+         */
         fun diaryDateOf(path: String): LocalDate? {
-            if (!path.startsWith("$DIARY_DIR/")) return null
+            if (!path.startsWith("$DIARY_DIR/") || !path.endsWith(".md")) return null
             val name = path.removePrefix("$DIARY_DIR/").removeSuffix(".md")
-            return runCatching { LocalDate.parse(name) }.getOrNull()
+            if (name.length < 10) return null
+            val date = runCatching { LocalDate.parse(name.take(10)) }.getOrNull() ?: return null
+            // 日期之后只能是空的（老的按天日记）或 -数字（块的时分秒、重名序号），
+            // 别把 `/diary/2026-10-22-notes.md` 这种当日记藏起来
+            val rest = name.substring(10)
+            if (rest.isNotEmpty() && !rest.matches(blockSuffixRegex)) return null
+            return date
         }
 
         /** 规范化模型或用户给出的路径，不合法时返回 null */

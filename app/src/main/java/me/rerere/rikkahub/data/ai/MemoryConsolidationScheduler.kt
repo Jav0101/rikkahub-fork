@@ -164,6 +164,9 @@ class MemoryConsolidationScheduler(
         }
     }
 
+    /** 压缩产出了一个待整理的块：和一轮对话结束时一样排队，空闲一会儿就整理 */
+    fun onBlockCreated(conversation: Conversation) = onTurnFinished(conversation)
+
     /** [fork] 是从另一个对话分叉出来的：复制过来的轮次由原对话负责整理，这里不再整理一遍 */
     suspend fun onConversationForked(fork: Conversation) {
         worker.markConsolidated(fork)

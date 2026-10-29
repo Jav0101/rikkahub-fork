@@ -9,10 +9,9 @@ import java.time.temporal.ChronoUnit
 // /recall.md：做梦整理时追加、每轮对话前检索的短期召回库
 const val RECALL_PATH = "/recall.md"
 
-// 条目保留 16 天，超 240 条挤最旧。最近 2 天写下的条目不召回——那几天的内容还在当前的日记
-// 和对话里，再召回一遍是重复。所以可召回跨度 = 16 - 2 = 14 天。
+// 条目保留 16 天，超 240 条挤最旧。什么时候能召回不再按天数算：
+// 只有「锚点块覆盖的那几天」不召回——那几天的内容还在系统提示词里，再召回一遍是重复。
 private const val RECALL_KEEP_DAYS = 16L
-private const val RECALL_AFTER_DAYS = 2L
 private const val RECALL_MAX_ENTRIES = 240
 
 // 用户消息超过这个字数就整轮跳过召回：长消息多是转发文章或指令，召回帮不上忙，向量也发挥不好
@@ -132,8 +131,8 @@ object MemoryRecall {
     /**
      * 用 [query]（她最新的发言）给条目打分。
      *
-     * 只召回 [RECALL_AFTER_DAYS] 天前到 [RECALL_KEEP_DAYS] 天前的条目：更近的还在上下文和日记里，
-     * 召回会重复；更旧的已经滚出窗口。
+     * 只召回 [RECALL_KEEP_DAYS] 天内的条目，并跳过 [excludedDates]（锚点块覆盖的那几天）：
+     * 那几天的内容整段在系统提示词里，再召回一遍是重复。更旧的已经滚出窗口。
      *
      * 两路检索，RRF 融合（只吃名次不吃分数，单路挂掉自动退化为另一路；词法单路时与纯词法排序逐位一致）：
      * - 词法路：命中的实词钩子权重和 ≥ [RECALL_MIN_HOOKS] 才进排名，按命中权重和 × 新鲜度 × 重复度排序。
@@ -147,11 +146,12 @@ object MemoryRecall {
         query: String,
         today: LocalDate,
         cosines: DoubleArray? = null,
+        excludedDates: Set<LocalDate> = emptySet(),
     ): List<RecallEntry> {
         if (entries.isEmpty() || query.isBlank()) return emptyList()
-        val newest = today.minusDays(RECALL_AFTER_DAYS)
         val oldest = today.minusDays(RECALL_KEEP_DAYS)
-        val windowed = entries.filter { !it.date.isBefore(oldest) && !it.date.isAfter(newest) }
+        // 排除的只有「锚点覆盖的日期」：那几天的内容已经整段在系统提示词里了
+        val windowed = entries.filter { !it.date.isBefore(oldest) && it.date !in excludedDates }
         if (windowed.isEmpty()) return emptyList()
 
         // 只用实词钩子打分：单字和含停用字的 gram 不足以证明相关
@@ -179,9 +179,9 @@ object MemoryRecall {
                     val entryTerms = tokenize(entry.text)
                     // 命中权重和：Map 不是 Iterable，直接 sumOf 编译不过
                     val hit = queryHooks.keys.fold(0.0) { acc, term -> acc + if (term in entryTerms) TOKEN_WEIGHT else 0.0 }
-                    // 距召回期起点几天，0 是最近的可召回日
-                    val age = ChronoUnit.DAYS.between(entry.date, newest).coerceIn(0, RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
-                    val recency = 1.0 - 0.3 * age / (RECALL_KEEP_DAYS - RECALL_AFTER_DAYS)
+                    // 越新越靠前，0 就是今天
+                    val age = ChronoUnit.DAYS.between(entry.date, today).coerceIn(0, RECALL_KEEP_DAYS)
+                    val recency = 1.0 - 0.3 * age / RECALL_KEEP_DAYS
                     val repeat = 1.0 + 0.2 * minOf((counts[entry.text] ?: 1) - 1, 4)
                     Scored(entry, hit, hit * recency * repeat)
                 }
@@ -241,7 +241,8 @@ object MemoryRecall {
         val truncated = query.take(2000)
         // 向量没就绪时返回 null，整轮退回词法检索——首开预嵌完成前不阻塞、不报错
         val cosines = vector?.cosines(memoryId, truncated, entries.map { it.text })
-        return search(entries, truncated, LocalDate.now(), cosines)
+        val blocks = repository.getFiles(memoryId).mapNotNull { MemoryBlock.parse(it) }
+        return search(entries, truncated, LocalDate.now(), cosines, blocks.anchorDates())
     }
 
     /** 做梦整理结束后调用：把窗口外、超上限的条目裁掉 */

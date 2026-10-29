@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.data.ai.prompts
 
+import me.rerere.rikkahub.data.ai.MemoryBlock
+import me.rerere.rikkahub.data.ai.anchorBlocks
+import me.rerere.rikkahub.data.ai.pendingBlocks
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.ai.RECALL_PATH
@@ -122,7 +125,7 @@ private val MEMORY_FORMAT_BACKGROUND: String = buildString {
 private val MEMORY_SYSTEM_INTRO = """
     You have a memory store that persists across conversations, made up of Markdown files. It is written for your future self, and the parts that matter are handed back to you below at the start of every conversation.
 
-    <diary> is the day before this one, gathered into a memory — what the user said, did, planned or felt, still close enough to be on their mind.
+    <diary> blocks are recent stretches of conversation, compressed and set aside while they were still fresh — the newest can be from today, the one before that from yesterday. They are memory, not transcript: everything in them already happened.
 
     You never have to announce that you remember: memory is background that makes an answer feel lived-in, and it stays out of the way when it is not relevant.
 """.trimIndent()
@@ -301,25 +304,22 @@ private fun StringBuilder.appendMemoryState(
     }
     appendLine("</memory_listing>")
     if (includeDiary) {
-        // 注入"今天之前最新一篇"作为保底；今天又压缩过就再加上今天这篇（时间序）。
-        // 一天内多次压缩累计进同一个文件，所以最多两篇；昨天的日记断档时保底自然前移。
-        // 日记放在记忆块最末：它是系统提示词里唯一随压缩变化的部分，越靠后，缓存断点越晚。
-        val diaries = files.filter { it.isDiary }.sortedByDescending { MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN }
-        val todays = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) == today }
-        val baseline = diaries.firstOrNull { (MemoryFile.diaryDateOf(it.path) ?: LocalDate.MIN) < today }
-        listOfNotNull(baseline, todays).forEach {
+        // 压缩块：待整理的全都给（还没提炼成 recall 条目），再加一个锚点——
+        // 最近一天里已整理的块，让模型知道上次讲到哪。
+        // 放在记忆块最末：它是唯一随压缩变化的部分，越靠后，系统提示词的缓存断点越晚。
+        val blocks = files.mapNotNull { MemoryBlock.parse(it) }
+        (blocks.pendingBlocks() + blocks.anchorBlocks(today)).forEach {
             appendLine()
-            appendDiary(it)
+            appendBlock(it)
         }
     }
 }
 
-/** 一天日记的全文；日记不进清单、不通过工具读，只在这里整段交给主对话 */
-private fun StringBuilder.appendDiary(file: MemoryFile) {
-    val date = MemoryFile.diaryDateOf(file.path) ?: return
-    val body = file.content.trim().ifEmpty { "(empty)" }
+/** 一个压缩块的正文；块不进清单、不通过工具读，只在这里整段交给主对话 */
+private fun StringBuilder.appendBlock(block: MemoryBlock) {
+    val body = block.summary.ifBlank { "(empty)" }
     val shown = if (body.length <= MAX_DIARY_CHARS) body else body.take(MAX_DIARY_CHARS) + "\n..."
-    appendLine("<diary date=\"$date\">")
+    appendLine("<diary date=\"${block.date}\">")
     appendLine(shown)
     appendLine("</diary>")
 }

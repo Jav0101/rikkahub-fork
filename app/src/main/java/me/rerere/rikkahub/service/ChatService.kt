@@ -9,6 +9,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.completeWith
@@ -41,6 +43,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
+import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
@@ -78,9 +81,7 @@ import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
-import me.rerere.rikkahub.data.repository.MemoryWriteResult
 import me.rerere.rikkahub.data.repository.memoryId
-import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.web.BadRequestException
 import me.rerere.rikkahub.web.NotFoundException
 import java.net.ConnectException
@@ -88,7 +89,6 @@ import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
-import java.time.LocalDate
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
@@ -865,11 +865,24 @@ class ChatService(
                 ),
             )
 
-            // 压缩产物落到当天的日记里：后台整理读日记，不读对话原文。
-            // 先写日记再插检查点——写失败就整个失败，不会出现"摘要没了、指针还在"的窟窿。
+            // 压缩产物落成一块：后台整理只读块覆盖的那段原文，摘要本身只给主对话看。
+            // 先写块再插检查点——写失败就整个失败，不会出现"摘要没了、指针还在"的窟窿。
             val assistant = settings.getAssistantOf(conversation)
-            if (assistant.enableMemory) {
-                appendDiary(assistant.memoryId, LocalDate.now(), summary)
+            val compressed = conversation.currentMessages.take(endIndex)
+                .filterNot { it.isContextCheckpoint }
+            val blockName = if (assistant.enableMemory && compressed.isNotEmpty()) {
+                MemoryBlock.create(
+                    repository = memoryRepository,
+                    memoryId = assistant.memoryId,
+                    conversationId = conversation.id.toString(),
+                    fromMs = compressed.first().createdAt.toInstant(TimeZone.currentSystemDefault())
+                        .toEpochMilliseconds(),
+                    toMs = compressed.last().createdAt.toInstant(TimeZone.currentSystemDefault())
+                        .toEpochMilliseconds(),
+                    summary = summary,
+                ).name
+            } else {
+                null
             }
 
             // 原消息原样保留，摘要插在压缩范围的最后一条消息之后。摘要生成期间对话可能已变化，
@@ -878,32 +891,27 @@ class ChatService(
                 check(!session.isGenerating) { context.getString(R.string.chat_page_compress_blocked_generating) }
                 val updated = latest.insertContextCheckpoint(
                     afterNodeId = nodes[endIndex - 1].id,
-                    // 开了记忆：检查点只留一行指针，旧摘要已经进了日记，再让新摘要吞掉旧摘要的话，
-                    // 每天的日记会变成累积文本，整理时反复写同一条
+                    // 开了记忆：检查点只留块名，摘要正文在块文件里。放正文会让压缩请求看到上一段摘要、
+                    // 模型把它再摘要一遍，而且每次请求都多背两三千字
                     // 没开记忆：行为和原版一致，摘要正文就放在检查点里
-                    summary = if (assistant.enableMemory) COMPRESSED_PLACEHOLDER else summary,
+                    summary = if (assistant.enableMemory && blockName != null) {
+                        compressedPlaceholder(blockName)
+                    } else {
+                        summary
+                    },
                 ) ?: throw IllegalStateException(context.getString(R.string.chat_page_compress_conversation_changed))
                 updated.copy(chatSuggestions = emptyList())
             }
             session.flush()
+            // 块刚落地，通知调度器：候选从「新轮次」换成了「待整理的块」，没有人通知它就不会醒来
+            if (blockName != null) {
+                memoryConsolidationScheduler.onBlockCreated(conversation)
+            }
         }
     }
 
-    /** 把一份压缩摘要追加进 [date] 那天的日记；一天里压缩多次就往后接 */
-    private suspend fun appendDiary(memoryId: String, date: LocalDate, summary: String) =
-        withContext(Dispatchers.IO) {
-            val path = MemoryFile.diaryPathOf(date)
-            val text = summary.trim()
-            check(text.isNotEmpty()) { "compression produced an empty summary" }
-            val existing = memoryRepository.getFile(memoryId, path)
-            val result = if (existing == null) {
-                memoryRepository.writeFile(memoryId, path, text, MemoryRepository.NEW_FILE_VERSION)
-            } else {
-                // 前面留一个空行：追加是纯文本拼接，不留空行两段摘要会连成一段
-                memoryRepository.appendToFile(memoryId, path, "\n$text", existing.version)
-            }
-            check(result is MemoryWriteResult.Success) { "failed to write $path: $result" }
-        }
+    /** 检查点里的那一行：只说「更早的在哪一块」，摘要正文留在块文件里 */
+    private fun compressedPlaceholder(blockName: String) = "[此处之前的对话已压缩｜块 $blockName]"
 
     // ---- 聊天页配置 ----
 
