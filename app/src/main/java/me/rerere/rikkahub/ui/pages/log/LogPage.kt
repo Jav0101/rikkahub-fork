@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.ClipEntry
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Copy01
 import me.rerere.hugeicons.stroke.Delete01
+import me.rerere.hugeicons.stroke.File01
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +45,10 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.rerere.common.android.LogEntry
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.R
@@ -61,6 +66,41 @@ fun LogPage() {
     var logs by remember { mutableStateOf(Logging.getRecentLogs()) }
     var requestLoggingEnabled by remember { mutableStateOf(Logging.isRequestLoggingEnabled()) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // 日志只存在内存里，聊天时会不断新增，所以进页面后持续刷新
+    LaunchedEffect(Unit) {
+        while (true) {
+            logs = Logging.getRecentLogs()
+            delay(1500)
+        }
+    }
+
+    val exportAll = {
+        val requestLogs = Logging.getRequestLogs()
+        if (requestLogs.none { it.requestBody != null }) {
+            Toast.makeText(
+                context,
+                "还没有记录到请求体：先打开上面的开关，再聊几句",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { exportRequestLogs(context, requestLogs) } }
+                    .onSuccess {
+                        Toast.makeText(
+                            context,
+                            "已导出 ${it.fileCount} 个文件到 ${it.pathHint}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    .onFailure {
+                        Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -68,6 +108,9 @@ fun LogPage() {
                 title = { Text("Logs") },
                 navigationIcon = { BackButton() },
                 actions = {
+                    IconButton(onClick = { exportAll() }) {
+                        Icon(HugeIcons.File01, stringResource(R.string.log_page_export_all))
+                    }
                     IconButton(
                         onClick = {
                             Logging.clear()
@@ -241,6 +284,13 @@ private fun RequestLogCard(log: LogEntry.RequestLog, onClick: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                log.requestBody?.let { body ->
+                    Text(
+                        text = "${body.length / 1024}KB body",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             log.error?.let { error ->
@@ -333,7 +383,9 @@ private fun RequestLogDetail(log: LogEntry.RequestLog) {
                             text = "Request Body",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 8.dp)
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .weight(1f)
                         )
                         IconButton(
                             onClick = {
@@ -356,6 +408,34 @@ private fun RequestLogDetail(log: LogEntry.RequestLog) {
                             Icon(
                                 imageVector = HugeIcons.Copy01,
                                 contentDescription = stringResource(R.string.copy)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            exportRequestLogs(context, listOf(log))
+                                        }
+                                    }.onSuccess {
+                                        Toast.makeText(
+                                            context,
+                                            "已保存到 ${it.pathHint}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "保存失败：${it.message}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.File01,
+                                contentDescription = stringResource(R.string.log_page_save_body)
                             )
                         }
                     }
