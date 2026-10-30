@@ -1566,7 +1566,8 @@
   <string name="assistant_page_memory_dream_now">Dream now</string>
   <string name="assistant_page_memory_dream_retry">Retry</string>
   <string name="assistant_page_memory_dream_pending">Compressed blocks waiting: %1$d (%2$d turns)</string>
-  <string name="assistant_page_memory_dream_no_backlog">No compressed blocks waiting</string>
+  <string name="assistant_page_memory_dream_hint">Turns compressed blocks into memories in the background</string>
+    <string name="assistant_page_memory_dream_no_backlog">No compressed blocks waiting</string>
   <string name="assistant_page_memory_dream_failed">Dreaming failed: %s</string>
   <string name="assistant_page_memory_dream_no_changes">Nothing new to remember</string>
   <string name="assistant_page_memory_dream_updated">Memory updated: %s</string>
