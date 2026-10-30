@@ -142,7 +142,7 @@ fun buildMemoryTools(
             recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val content = args.string("content")
             val result = guarded(content) {
-                repository.writeFile(assistantId, path, stampRecall(path, content, recallStampDate), args.string("if_version"))
+                repository.writeFile(assistantId, path, stampRecall(repository, assistantId, path, content, recallStampDate) ?: content, args.string("if_version"))
             }
             notifyRecallWrite(path, result, onRecallWrite)
             result.toToolOutput(path)
@@ -174,7 +174,7 @@ fun buildMemoryTools(
                     assistantId = assistantId,
                     path = path,
                     oldStr = args.string("old_str"),
-                    newStr = stampRecall(path, newStr, recallStampDate),
+                    newStr = stampRecall(repository, assistantId, path, newStr, recallStampDate) ?: newStr,
                     ifVersion = args.string("if_version"),
                 )
             }
@@ -207,7 +207,11 @@ fun buildMemoryTools(
             val content = args.string("content")
             if (content.isBlank()) error("content must not be blank")
             val result = guarded(content) {
-                val stamped = stampRecall(path, content, recallStampDate)
+                val stamped = stampRecall(repository, assistantId, path, content, recallStampDate)
+                if (stamped == null) {
+                    // 全是已经记过的重复条目：文件一个字不动，但对模型算成功
+                    return@guarded MemoryWriteResult.Success(repository.getFile(assistantId, path))
+                }
                 // 召回库第一次写入时文件还不存在，append 会失败，这里顺手建出来
                 if (isRecall(path) && repository.getFile(assistantId, path) == null) {
                     repository.writeFile(
@@ -313,14 +317,28 @@ private fun recallRefusal(path: String, allowAppend: Boolean, isAppend: Boolean)
     return null
 }
 
-/** /recall.md 的行首日期由系统盖章：模型写进来的日期一律剥掉，换成 [date] */
-private fun stampRecall(path: String, content: String, date: LocalDate): String {
+/**
+ * /recall.md 的行首日期由系统盖章：模型写进来的日期一律剥掉，换成 [date]。
+ *
+ * 顺带在写入口挡掉重复：同一批里换个说法写两遍的、跟同一天已有条目太像的，都不写进去。
+ * 返回 null 表示「有正文，但全是重复」——文件不动，但对模型算成功，
+ * 报错只会让它换个说法再写一遍。
+ */
+private suspend fun stampRecall(
+    repository: MemoryRepository,
+    assistantId: String,
+    path: String,
+    content: String,
+    date: LocalDate,
+): String? {
     if (!isRecall(path)) return content
     // 空串是"删掉这一行"的正常写法（str_replace 把 new_str 留空），原样放行
     if (content.isBlank()) return content
+    val existing = repository.getFile(assistantId, path)?.content.orEmpty()
+    val stamped = MemoryRecall.stamp(content, date, existing) ?: return null
     // 只写了个文件头、或者整行都是分隔符时清成了空串：报错让模型在同一轮里重试，
     // 比默默写进一个空行好
-    return MemoryRecall.stamp(content, date).ifEmpty {
+    return stamped.ifEmpty {
         error("content has no entries once the file header and dates are removed")
     }
 }

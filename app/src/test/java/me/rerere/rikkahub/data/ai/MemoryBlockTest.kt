@@ -131,4 +131,49 @@ class MemoryBlockTest {
 
         assertTrue(blocks.recallExcludedDates(budgetTokens = 100).isEmpty())
     }
+
+    @Test
+    fun `待整理的块不占预算，无条件全给`() {
+        val big = "a".repeat(4000) // 约 1000 token，单块就吃满默认预算
+        val blocks = listOf(
+            block("2026-10-28-100000", "digested", at = "10:00", body = big),
+            block("2026-10-29-100000", "pending", at = "10:00", body = big),
+            block("2026-10-29-150000", "pending", at = "15:00", body = big),
+        ).mapNotNull { MemoryBlock.parse(it) }
+
+        val picked = blocks.blocksToInject(budgetTokens = 100)
+
+        // 待整理的块还没进记忆库，被预算挤掉就彻底看不见了，所以不参与预算
+        assertEquals(
+            listOf("2026-10-29-100000", "2026-10-29-150000"),
+            picked.map { it.block.name },
+        )
+        assertTrue(picked.none { it.truncated })
+    }
+
+    @Test
+    fun `有待整理的块时，装不下的历史锚点直接不进，不塞半截`() {
+        val body = "a".repeat(400) // 约 100 token
+        val blocks = listOf(
+            block("2026-10-28-100000", "digested", at = "10:00", body = body),
+            block("2026-10-29-100000", "pending", at = "10:00", body = body),
+        ).mapNotNull { MemoryBlock.parse(it) }
+
+        val picked = blocks.blocksToInject(budgetTokens = 50)
+
+        assertEquals(listOf("2026-10-29-100000"), picked.map { it.block.name })
+        assertTrue(picked.none { it.truncated })
+    }
+
+    @Test
+    fun `待整理的块不影响已整理块的召回排除`() {
+        val body = "a".repeat(400)
+        val blocks = listOf(
+            block("2026-10-29-100000", "digested", at = "10:00", body = body),
+            block("2026-10-29-150000", "pending", at = "15:00", body = body),
+        ).mapNotNull { MemoryBlock.parse(it) }
+
+        // 那天两块都在上下文里（已整理的进预算，待整理的无条件进），排除召回是对的
+        assertEquals(setOf(LocalDate.of(2026, 10, 29)), blocks.recallExcludedDates(budgetTokens = 100))
+    }
 }

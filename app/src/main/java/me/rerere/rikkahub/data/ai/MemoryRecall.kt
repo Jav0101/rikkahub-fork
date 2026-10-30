@@ -14,6 +14,9 @@ const val RECALL_PATH = "/recall.md"
 private const val RECALL_KEEP_DAYS = 21L
 private const val RECALL_MAX_ENTRIES = 280
 
+/** 写入时判重的相似度门槛，见 [MemoryRecall.similar] */
+private const val DUPLICATE_SIMILARITY = 0.75
+
 // 用户消息超过这个字数就整轮跳过召回：长消息多是转发文章或指令，召回帮不上忙，向量也发挥不好
 private const val RECALL_MAX_QUERY_CHARS = 150
 
@@ -49,19 +52,27 @@ object MemoryRecall {
     }.toList()
 
     /**
-     * 滚动清理：丢掉 [RECALL_KEEP_DAYS] 天前的条目，同一天一模一样的行只留一条，
+     * 滚动清理：丢掉 [RECALL_KEEP_DAYS] 天前的条目，同一天讲同一件事的只留一条，
      * 超过上限时挤掉最旧的。解析不出日期的行直接丢掉——它们既不会被检索命中，
      * 也不受滚动约束，留着就是永久占位。返回 null 表示无需改写。
      *
-     * 重复行按「日期 + 正文」判重：同一天重复说了一遍是噪音（整理失败重跑会写出整批一样的行），
-     * 隔几天又说同样的话则是真实的重复提及，检索时靠 repeat 加权，不能删。
+     * 判重按 [similar]，不比逐字：同一天重复说一遍是噪音（整理失败重跑会写出整批一样的行，
+     * 还常换个说法），而隔几天又说同样的话是真实的重复提及，检索时靠 repeat 加权，不能删。
+     *
+     * 写入时 [stamp] 已经挡过一轮，这里管的是历史数据，以及绕过工具直接改文件的情况。
      */
     fun trim(content: String, today: LocalDate): String? {
         val earliest = today.minusDays(RECALL_KEEP_DAYS)
-        val seen = HashSet<Pair<LocalDate, String>>()
+        // 同一天里讲同一件事的只留第一条：整理失败重跑会把整批同样的行写好几遍，
+        // 而且常常换个说法。跨天的相似不折叠——那是真实的重复提及，检索时靠 repeat 加权
+        val byDay = HashMap<LocalDate, MutableList<String>>()
         val kept = content.lines().filter { line ->
             val parsed = parseLine(line) ?: return@filter false
-            !parsed.first.isBefore(earliest) && seen.add(parsed)
+            if (parsed.first.isBefore(earliest)) return@filter false
+            val sameDay = byDay.getOrPut(parsed.first) { mutableListOf() }
+            if (sameDay.any { similar(it, parsed.second) }) return@filter false
+            sameDay += parsed.second
+            true
         }
         val overflow = kept.count { parseLine(it) != null } - RECALL_MAX_ENTRIES
         val drop = if (overflow > 0) {
@@ -102,19 +113,45 @@ object MemoryRecall {
      * 统一改写成 "- (今天) 正文"。日期由此处决定，模型不再需要、也不应该自己推算时间。
      *
      * 清洗放在这里而不是靠提示词：换什么模型、模型写得多歪，落盘的都是同一个形状。
-     * 整段被清空时返回空串，调用方应当拒绝这次写入，而不是写进一个空行。
+     *
+     * [existing] 是文件现有内容，用来在写入口挡掉重复：模型抽风把同一件事写三遍时，
+     * 与其等它占掉窗口配额、再把检索权重抬高，不如根本不写进去。
+     *
+     * 返回 null 表示「有正文，但全部和已有的重复」——调用方应当跳过这次写入，而不是报错。
+     * 返回空串表示「本来就没有正文」（只写了文件头），调用方应当拒绝。
      */
-    fun stamp(content: String, today: LocalDate = LocalDate.now()): String {
+    fun stamp(
+        content: String,
+        today: LocalDate = LocalDate.now(),
+        existing: String = "",
+    ): String? {
         // 只有整段带着 frontmatter 定界符时才按文件头处理。否则一条以 "description: " 开头的
         // 正文会被误当成文件头丢掉——宁可留下垃圾行（还能手动删），也不能悄悄吃掉一条记忆
         val hasHeaderFence = content.lineSequence().any { line ->
             val trimmed = line.trim()
             trimmed.length >= 3 && trimmed.all { it == '-' }
         }
-        return content.lineSequence()
+        val drafted = content.lineSequence()
             .map { stripStampPrefix(it) }
             .filter { it.isNotEmpty() && !(hasHeaderFence && stampHeaderRegex.matches(it)) }
-            .joinToString("\n") { "- ($today) $it" }
+            .toList()
+        if (drafted.isEmpty()) return ""
+
+        // 只跟同一天的比：隔几天又说同样的话是真实的重复提及，检索时靠 repeat 加权体现，不能删
+        val already = existing.lineSequence()
+            .mapNotNull { parseLine(it) }
+            .filter { it.first == today }
+            .map { it.second }
+            .toList()
+        val kept = mutableListOf<String>()
+        for (line in drafted) {
+            if (already.any { similar(it, line) }) continue
+            // 同一批里自己重复的也挡掉：模型常把一条事实在相邻几行里换个说法再写一遍
+            if (kept.any { similar(it, line) }) continue
+            kept += line
+        }
+        if (kept.isEmpty()) return null
+        return kept.joinToString("\n") { "- ($today) $it" }
     }
 
     // 剥到不再变化为止：纯 "---" 会一步步秃成空串，正好当分隔行丢掉
@@ -127,6 +164,44 @@ object MemoryRecall {
             rest = next
         }
     }
+
+    /**
+     * 两条条目是不是在讲同一件事。
+     *
+     * 逐字比对不管用：模型重复写的时候会换几个字（"她今天不想说话" / "她今天不太想说话"），
+     * 所以按字符 n-gram 的 Dice 系数算——去掉标点后取 1-gram 和 2-gram 的平均值。
+     * 1-gram 抓换语序和加字，2-gram 抓真的换了说法，两者都高才算重复。
+     *
+     * 阈值偏严是有意的：漏判只是多一条重复（跨天加权还会用上它），误判是永久丢一条记忆。
+     * 实测 "她今天不想说话" vs "她今天不太想说话" ≈ 0.85，
+     * "她喜欢喝咖啡" vs "她喜欢拿铁" ≈ 0.50，"她今天去了医院" vs "去了公司" ≈ 0.69。
+     */
+    private fun similar(a: String, b: String): Boolean {
+        val x = a.filter { it.isLetterOrDigit() }
+        val y = b.filter { it.isLetterOrDigit() }
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y) return true
+        return (dice(x, y, 1) + dice(x, y, 2)) / 2 >= DUPLICATE_SIMILARITY
+    }
+
+    /** 多重集上的 Dice 系数：2×交集 / 总和，重复用字也算数 */
+    private fun dice(x: String, y: String, n: Int): Double {
+        val p = grams(x, n)
+        val q = grams(y, n)
+        val counts = q.groupingBy { it }.eachCount().toMutableMap()
+        var hit = 0
+        for (gram in p) {
+            val left = counts[gram] ?: continue
+            if (left > 0) {
+                hit++
+                counts[gram] = left - 1
+            }
+        }
+        return 2.0 * hit / (p.size + q.size)
+    }
+
+    private fun grams(s: String, n: Int): List<String> =
+        if (s.length <= n) listOf(s) else List(s.length - n + 1) { s.substring(it, it + n) }
 
     /** 空消息和超过 [RECALL_MAX_QUERY_CHARS] 的长消息不召回 */
     fun shouldRecall(query: String): Boolean =

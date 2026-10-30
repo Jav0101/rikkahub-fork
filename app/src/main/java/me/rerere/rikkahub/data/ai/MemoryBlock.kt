@@ -154,7 +154,7 @@ fun List<MemoryBlock>.pendingBlocks(): List<MemoryBlock> =
     filter { it.isPending }.sortedBy { it.fromMs ?: 0L }
 
 /** 一次注入的预算：约 3000 token。中文约 1.5 字/token，英文和符号约 4 字符/token */
-internal const val BLOCK_INJECT_BUDGET_TOKENS = 3000
+internal const val BLOCK_INJECT_BUDGET_TOKENS = 1000
 
 /** 块被截断时插在中间的一句过渡；用摘要本身的语气，读起来像日记里的一段过渡而不是机器的省略号 */
 internal const val BLOCK_OMITTED_NOTE = "后来还发生了一些事情，不过有些模糊了。"
@@ -177,23 +177,34 @@ data class InjectedBlock(
 /**
  * 这次请求注入哪些块、各自的正文。
  *
- * 从新到旧往预算里填：最近的块先保证，装不下就停（不回填更旧的，免得叙事中间缺一段还接着讲）。
- * 只有「最新一块自己就超预算」时才裁它——头尾各留一段，中间用一句过渡接上：
- * 开头是时间锚点和起因，结尾是这次对话结束时各自的状态，都丢了接不上话；中段事件靠 recall 补。
+ * **待整理的块不占预算，无条件全给。** 它们还没被提炼成 recall 条目，一旦被预算挤出就直接
+ * 从视野里消失——既不在上下文，也检索不到。数量取决于用户按了几次压缩，天然有界。
+ *
+ * 已整理的块从新到旧往剩下的预算里填：最近的先保证，装不下就停（不回填更旧的，
+ * 免得叙事中间缺一段还接着讲）。只有「一块历史锚点都没有、最新一块自己就超预算」时才裁它——
+ * 头尾各留一段，中间用一句过渡接上：开头是时间锚点和起因，结尾是这次对话结束时各自的状态，
+ * 都丢了接不上话；中段事件靠 recall 补。
  */
 fun List<MemoryBlock>.blocksToInject(
     budgetTokens: Int = BLOCK_INJECT_BUDGET_TOKENS,
 ): List<InjectedBlock> {
-    val ordered = filter { it.summary.isNotBlank() }.sortedByDescending { it.name }
+    val usable = filter { it.summary.isNotBlank() }
+    val pending = usable.filter { it.isPending }
+        .map { InjectedBlock(it, it.summary, truncated = false) }
+    val digested = usable.filterNot { it.isPending }.sortedByDescending { it.name }
+
     val picked = mutableListOf<InjectedBlock>()
     var left = budgetTokens
-    for (block in ordered) {
+    for (block in digested) {
         val cost = estimateTokens(block.summary)
         when {
             cost <= left -> {
                 picked += InjectedBlock(block, block.summary, truncated = false)
                 left -= cost
             }
+
+            // 待整理的块已经把上下文撑起来了，历史锚点装不下就不进，不塞半截
+            pending.isNotEmpty() -> break
 
             picked.isEmpty() -> {
                 picked += InjectedBlock(block, truncateForBudget(block.summary, left), truncated = true)
@@ -203,7 +214,7 @@ fun List<MemoryBlock>.blocksToInject(
             else -> break
         }
     }
-    return picked.sortedBy { it.block.name }
+    return (pending + picked).sortedBy { it.block.name }
 }
 
 /**

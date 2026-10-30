@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -145,7 +146,7 @@ class MemoryRecallTest {
 
     @Test
     fun `盖章后的行能被解析回盖章那天`() {
-        val parsed = MemoryRecall.parse(MemoryRecall.stamp("用户喜欢喝拿铁咖啡", today))
+        val parsed = MemoryRecall.parse(MemoryRecall.stamp("用户喜欢喝拿铁咖啡", today)!!)
 
         assertEquals(1, parsed.size)
         assertEquals(today, parsed.single().date)
@@ -270,11 +271,11 @@ class MemoryRecallTest {
     }
 
     @Test
-    fun `同一天一模一样的行只留一条，隔天的不算重复`() {
+    fun `同一天讲同一件事的只留一条，隔天的不算重复`() {
         val content = """
             - (2026-10-19) 她今天不想说话
             - (2026-10-19) 她今天不想说话
-            - (2026-10-19) 她今天不想说话
+            - (2026-10-19) 她今天不太想说话
             - (2026-10-18) 她今天不想说话
         """.trimIndent()
 
@@ -284,5 +285,75 @@ class MemoryRecallTest {
             listOf("- (2026-10-19) 她今天不想说话", "- (2026-10-18) 她今天不想说话"),
             trimmed.lines(),
         )
+    }
+
+    @Test
+    fun `同一批里换个说法写第二遍的，写入时就挡掉`() {
+        val stamped = MemoryRecall.stamp(
+            """
+                她今天不想说话
+                她今天不太想说话
+                她给登录页选了莫兰迪绿
+            """.trimIndent(),
+            today,
+        )!!
+
+        assertEquals(
+            """
+                - (2026-10-20) 她今天不想说话
+                - (2026-10-20) 她给登录页选了莫兰迪绿
+            """.trimIndent(),
+            stamped,
+        )
+    }
+
+    @Test
+    fun `和同一天已有的条目太像时不再写一遍，但不同的事照写`() {
+        val existing = """
+            - (2026-10-20) 她今天不想说话
+            - (2026-10-19) 她昨天还在加班
+        """.trimIndent()
+
+        val stamped = MemoryRecall.stamp(
+            """
+                她今天不太想说话
+                她想周末去海边
+            """.trimIndent(),
+            today,
+            existing,
+        )!!
+
+        assertEquals("- (2026-10-20) 她想周末去海边", stamped)
+    }
+
+    @Test
+    fun `隔几天的相似条目不折叠，那是真实的再次提及`() {
+        val existing = "- (2026-10-15) 她今天不想说话"
+
+        val stamped = MemoryRecall.stamp("她今天不想说话", today, existing)!!
+
+        assertEquals("- (2026-10-20) 她今天不想说话", stamped)
+    }
+
+    @Test
+    fun `全是重复时返回 null，让调用方跳过写入而不是报错`() {
+        val existing = "- (2026-10-20) 她今天不想说话"
+
+        assertNull(MemoryRecall.stamp("她今天不想说话", today, existing))
+    }
+
+    @Test
+    fun `只是措辞相近的两件事不会被误判成重复`() {
+        val stamped = MemoryRecall.stamp(
+            """
+                她今天去了医院
+                她今天去了公司
+                她喜欢喝咖啡
+                她喜欢拿铁
+            """.trimIndent(),
+            today,
+        )!!
+
+        assertEquals(4, stamped.lines().size)
     }
 }
