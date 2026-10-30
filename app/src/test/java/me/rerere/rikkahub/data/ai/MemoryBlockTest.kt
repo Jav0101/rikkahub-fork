@@ -74,39 +74,61 @@ class MemoryBlockTest {
     }
 
     @Test
-    fun `锚点取今天之前最近一天和今天，今天有待整理时不重复注入`() {
-        val today = LocalDate.of(2026, 10, 29)
+    fun `注入从新到旧装填，装不下就停`() {
+        val body = "a".repeat(400) // 约 100 token
         val blocks = listOf(
-            block("2026-10-28", "digested"),
-            block("2026-10-20", "digested"),
-            block("2026-10-29-143012", "pending", at = "14:30"),
+            block("2026-10-27-100000", "digested", at = "10:00", body = body),
+            block("2026-10-28-100000", "digested", at = "10:00", body = body),
+            block("2026-10-29-100000", "digested", at = "10:00", body = body),
         ).mapNotNull { MemoryBlock.parse(it) }
 
-        // 今天有待整理的块：锚点只到昨天，今天那篇不再注入（内容马上要再出现一遍）
+        val picked = blocks.blocksToInject(budgetTokens = 250)
+
         assertEquals(
-            listOf(LocalDate.of(2026, 10, 28)),
-            blocks.anchorBlocks(today).map { it.date },
+            listOf("2026-10-28-100000", "2026-10-29-100000"),
+            picked.map { it.block.name },
         )
+        assertTrue(picked.none { it.truncated })
     }
 
     @Test
-    fun `今天的块整理完之后，今天和昨天都留在锚点里`() {
-        val today = LocalDate.of(2026, 10, 29)
-        val blocks = listOf(
-            block("2026-10-28", "digested"),
-            block("2026-10-29-143012", "digested", at = "14:30"),
-        ).mapNotNull { MemoryBlock.parse(it) }
+    fun `最新一块自己就超预算时，保头保尾，中间用一句过渡接上`() {
+        val body = buildString {
+            appendLine("第一段：她今天去了医院。")
+            appendLine()
+            repeat(30) { appendLine("中间第 $it 段：一些经过。") }
+            appendLine()
+            appendLine("最后一段：她靠在我肩上睡着了。")
+        }
+        val blocks = listOf(block("2026-10-29-100000", "digested", at = "10:00", body = body))
+            .mapNotNull { MemoryBlock.parse(it) }
 
-        assertEquals(
-            listOf(LocalDate.of(2026, 10, 28), LocalDate.of(2026, 10, 29)),
-            blocks.anchorBlocks(today).map { it.date },
-        )
+        val picked = blocks.blocksToInject(budgetTokens = 80).single()
+
+        assertTrue(picked.truncated)
+        assertTrue(picked.text.contains(BLOCK_OMITTED_NOTE))
+        assertTrue(picked.text.contains("第一段"))
+        assertTrue(picked.text.contains("最后一段"))
     }
 
     @Test
-    fun `锚点覆盖的日期不召回`() {
-        val today = LocalDate.of(2026, 10, 29)
-        val blocks = listOf(block("2026-10-28", "digested")).mapNotNull { MemoryBlock.parse(it) }
-        assertEquals(setOf(LocalDate.of(2026, 10, 28)), blocks.anchorDates(today))
+    fun `某天的已整理块全部进上下文，那天才排除召回`() {
+        val body = "a".repeat(400)
+        val blocks = listOf(
+            block("2026-10-28-100000", "digested", at = "10:00", body = body),
+            block("2026-10-29-100000", "digested", at = "10:00", body = body),
+            block("2026-10-29-150000", "digested", at = "15:00", body = body),
+        ).mapNotNull { MemoryBlock.parse(it) }
+
+        // 预算只装得下 10-29 的两块：那天完整在上下文里；10-28 没进，不排除
+        assertEquals(setOf(LocalDate.of(2026, 10, 29)), blocks.recallExcludedDates(budgetTokens = 250))
+    }
+
+    @Test
+    fun `被截断的块不算完整进上下文，那天照常召回`() {
+        val blocks = listOf(block("2026-10-29-100000", "digested", at = "10:00", body = "段".repeat(2000)))
+            .mapNotNull { MemoryBlock.parse(it) }
+
+        assertTrue(blocks.recallExcludedDates(budgetTokens = 100).isEmpty())
     }
 }

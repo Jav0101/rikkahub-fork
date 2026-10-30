@@ -1,18 +1,15 @@
 package me.rerere.rikkahub.data.ai.prompts
 
 import me.rerere.rikkahub.data.ai.MemoryBlock
-import me.rerere.rikkahub.data.ai.anchorBlocks
-import me.rerere.rikkahub.data.ai.pendingBlocks
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.ai.InjectedBlock
 import me.rerere.rikkahub.data.ai.RECALL_PATH
+import me.rerere.rikkahub.data.ai.blocksToInject
 import me.rerere.rikkahub.data.ai.RecallEntry
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-
-// 一整天的日记全文注入，超出这个长度就截断（正常一份日记是压缩摘要，几千字符）
-private const val MAX_DIARY_CHARS = 20_000
 
 /**
  * 写记忆文件的格式规则，主对话与后台整理共用同一份措辞。
@@ -300,23 +297,19 @@ private fun StringBuilder.appendMemoryState(
     }
     appendLine("</memory_listing>")
     if (includeDiary) {
-        // 压缩块：待整理的全都给（还没提炼成 recall 条目），再加一个锚点——
-        // 最近一天里已整理的块，让模型知道上次讲到哪。
+        // 压缩块：从新到旧往预算里填（见 blocksToInject），不再按天挑。
         // 放在记忆块最末：它是唯一随压缩变化的部分，越靠后，系统提示词的缓存断点越晚。
-        val blocks = files.mapNotNull { MemoryBlock.parse(it) }
-        (blocks.pendingBlocks() + blocks.anchorBlocks(today)).forEach {
+        files.mapNotNull { MemoryBlock.parse(it) }.blocksToInject().forEach {
             appendLine()
             appendBlock(it)
         }
     }
 }
 
-/** 一个压缩块的正文；块不进清单、不通过工具读，只在这里整段交给主对话 */
-private fun StringBuilder.appendBlock(block: MemoryBlock) {
-    val body = block.summary.ifBlank { "(empty)" }
-    val shown = if (body.length <= MAX_DIARY_CHARS) body else body.take(MAX_DIARY_CHARS) + "\n..."
-    appendLine("<diary date=\"${block.date}\">")
-    appendLine(shown)
+/** 一个压缩块的正文；块不进清单、不通过工具读，只在这里交给主对话（超预算时已经裁过） */
+private fun StringBuilder.appendBlock(injected: InjectedBlock) {
+    appendLine("<diary date=\"${injected.block.date}\">")
+    appendLine(injected.text.ifBlank { "(empty)" })
     appendLine("</diary>")
 }
 

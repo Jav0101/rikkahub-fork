@@ -49,7 +49,10 @@ import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationStatus
+import me.rerere.rikkahub.data.ai.blocksToInject
+import me.rerere.rikkahub.data.ai.estimateTokens
 import me.rerere.rikkahub.data.ai.OnnxEmbedder
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.MemoryFile
@@ -385,6 +388,7 @@ private fun MemoryFilesTab(
             if (consolidation != null) {
                 MemoryConsolidationSection(
                     status = consolidation,
+                    memories = memories,
                     onOrganize = onOrganizeMemory,
                 )
             }
@@ -417,6 +421,7 @@ private fun MemoryFilesTab(
         if (consolidation != null) {
             MemoryConsolidationSection(
                 status = consolidation,
+                memories = memories,
                 onOrganize = onOrganizeMemory,
             )
         }
@@ -496,6 +501,7 @@ private fun MemoryFilesTab(
 @Composable
 private fun MemoryConsolidationSection(
     status: MemoryConsolidationStatus,
+    memories: List<MemoryFile>,
     onOrganize: () -> Unit,
 ) {
     val lastRun = status.lastRun
@@ -521,7 +527,28 @@ private fun MemoryConsolidationSection(
                 }
             },
         )
+        item(
+            headlineContent = { Text(stringResource(R.string.assistant_page_memory_injection_title)) },
+            supportingContent = { Text(injectionSummary(memories)) },
+        )
     }
+}
+
+/** 这次请求会注入哪几块压缩块：块数、覆盖的日期、估算的 token。用来核对注入窗口和召回是否对得上 */
+@Composable
+private fun injectionSummary(memories: List<MemoryFile>): String {
+    val injected = remember(memories) {
+        memories.mapNotNull { MemoryBlock.parse(it) }.blocksToInject()
+    }
+    if (injected.isEmpty()) return stringResource(R.string.assistant_page_memory_injection_empty)
+    val dates = injected.map { it.block.date }.distinct().sorted()
+        .joinToString("、") { "%02d-%02d".format(it.monthValue, it.dayOfMonth) }
+    return stringResource(
+        R.string.assistant_page_memory_injection,
+        injected.size,
+        dates,
+        injected.sumOf { estimateTokens(it.text) },
+    )
 }
 
 @Composable

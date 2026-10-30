@@ -76,7 +76,7 @@ class MemoryRecallTest {
     @Test
     fun `窗口外条目不参与检索`() {
         val entries = listOf(
-            e("2026-10-01", "用户喜欢喝拿铁咖啡"), // 早于 16 天保留窗口
+            e("2026-09-28", "用户喜欢喝拿铁咖啡"), // 早于 21 天保留窗口
         )
         val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, cosines = null)
         assertTrue(out.isEmpty())
@@ -267,5 +267,22 @@ class MemoryRecallTest {
         val trimmed = MemoryRecall.trim(content, today)
 
         assertEquals("- (2026-10-19) 有效条目", trimmed)
+    }
+
+    @Test
+    fun `同一天一模一样的行只留一条，隔天的不算重复`() {
+        val content = """
+            - (2026-10-19) 她今天不想说话
+            - (2026-10-19) 她今天不想说话
+            - (2026-10-19) 她今天不想说话
+            - (2026-10-18) 她今天不想说话
+        """.trimIndent()
+
+        val trimmed = MemoryRecall.trim(content, today)!!
+
+        assertEquals(
+            listOf("- (2026-10-19) 她今天不想说话", "- (2026-10-18) 她今天不想说话"),
+            trimmed.lines(),
+        )
     }
 }

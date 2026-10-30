@@ -9,10 +9,10 @@ import java.time.temporal.ChronoUnit
 // /recall.md：做梦整理时追加、每轮对话前检索的短期召回库
 const val RECALL_PATH = "/recall.md"
 
-// 条目保留 16 天，超 240 条挤最旧。什么时候能召回不再按天数算：
-// 只有「锚点块覆盖的那几天」不召回——那几天的内容还在系统提示词里，再召回一遍是重复。
-private const val RECALL_KEEP_DAYS = 16L
-private const val RECALL_MAX_ENTRIES = 240
+// 条目保留 21 天，超 280 条挤最旧。可召回的时间范围不再靠「最近几天先不召回」来让位：
+// 而是从 21 天里去掉「已经完整进了系统提示词的那几天」，那几天再召回一遍是重复。
+private const val RECALL_KEEP_DAYS = 21L
+private const val RECALL_MAX_ENTRIES = 280
 
 // 用户消息超过这个字数就整轮跳过召回：长消息多是转发文章或指令，召回帮不上忙，向量也发挥不好
 private const val RECALL_MAX_QUERY_CHARS = 150
@@ -49,15 +49,19 @@ object MemoryRecall {
     }.toList()
 
     /**
-     * 滚动清理：丢掉 16 天前的条目，超过上限时挤掉最旧的。
-     * 解析不出日期的行直接丢掉——它们既不会被检索命中，也不受滚动约束，
-     * 留着就是永久占位。返回 null 表示无需改写。
+     * 滚动清理：丢掉 [RECALL_KEEP_DAYS] 天前的条目，同一天一模一样的行只留一条，
+     * 超过上限时挤掉最旧的。解析不出日期的行直接丢掉——它们既不会被检索命中，
+     * 也不受滚动约束，留着就是永久占位。返回 null 表示无需改写。
+     *
+     * 重复行按「日期 + 正文」判重：同一天重复说了一遍是噪音（整理失败重跑会写出整批一样的行），
+     * 隔几天又说同样的话则是真实的重复提及，检索时靠 repeat 加权，不能删。
      */
     fun trim(content: String, today: LocalDate): String? {
         val earliest = today.minusDays(RECALL_KEEP_DAYS)
+        val seen = HashSet<Pair<LocalDate, String>>()
         val kept = content.lines().filter { line ->
-            val parsed = parseLine(line)
-            parsed != null && !parsed.first.isBefore(earliest)
+            val parsed = parseLine(line) ?: return@filter false
+            !parsed.first.isBefore(earliest) && seen.add(parsed)
         }
         val overflow = kept.count { parseLine(it) != null } - RECALL_MAX_ENTRIES
         val drop = if (overflow > 0) {
@@ -150,7 +154,7 @@ object MemoryRecall {
     ): List<RecallEntry> {
         if (entries.isEmpty() || query.isBlank()) return emptyList()
         val oldest = today.minusDays(RECALL_KEEP_DAYS)
-        // 排除的只有「锚点覆盖的日期」：那几天的内容已经整段在系统提示词里了
+        // 排除的只有「已经完整进了提示词的那几天」：只进了一部分、或有块被裁过，那天照常召回
         val windowed = entries.filter { !it.date.isBefore(oldest) && it.date !in excludedDates }
         if (windowed.isEmpty()) return emptyList()
 
@@ -242,7 +246,7 @@ object MemoryRecall {
         // 向量没就绪时返回 null，整轮退回词法检索——首开预嵌完成前不阻塞、不报错
         val cosines = vector?.cosines(memoryId, truncated, entries.map { it.text })
         val blocks = repository.getFiles(memoryId).mapNotNull { MemoryBlock.parse(it) }
-        return search(entries, truncated, LocalDate.now(), cosines, blocks.anchorDates())
+        return search(entries, truncated, LocalDate.now(), cosines, blocks.recallExcludedDates())
     }
 
     /** 做梦整理结束后调用：把窗口外、超上限的条目裁掉 */

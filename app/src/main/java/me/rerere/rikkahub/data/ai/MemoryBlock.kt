@@ -10,6 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.ceil
 
 private const val TAG = "MemoryBlock"
 
@@ -152,24 +153,111 @@ suspend fun markBlockDigested(repository: MemoryRepository, memoryId: String, bl
 fun List<MemoryBlock>.pendingBlocks(): List<MemoryBlock> =
     filter { it.isPending }.sortedBy { it.fromMs ?: 0L }
 
-/**
- * 锚点：给模型当「上次讲到哪」的参照，取「今天之前最近一天」和「今天」的已整理块。
- *
- * 跟升级前的规则一致（那时是 baseline + 今天的那篇），只是从「按天一篇」换成了「按块」：
- * - 锚到「今天之前最近一天」，而不是「最近一天」：今天如果整晚都在整理，按「最近一天」
- *   会把昨天挤掉，模型就只剩今天的事，接不上话。
- * - 某天如果还有待整理的块，那天已整理的部分就不注入——内容马上要再出现一遍。
- */
-fun List<MemoryBlock>.anchorBlocks(today: LocalDate = LocalDate.now()): List<MemoryBlock> {
-    val digested = filter { it.status == MemoryBlock.Status.DIGESTED && it.summary.isNotBlank() }
-    val pendingDays = filter { it.isPending }.map { it.date }.toSet()
-    val candidates = digested.filter { it.date !in pendingDays }
-    val baselineDay = candidates.map { it.date }.filter { it < today }.maxOrNull()
-    return candidates
-        .filter { it.date == baselineDay || it.date == today }
-        .sortedBy { it.fromMs ?: 0L }
+/** 一次注入的预算：约 3000 token。中文约 1.5 字/token，英文和符号约 4 字符/token */
+internal const val BLOCK_INJECT_BUDGET_TOKENS = 3000
+
+/** 块被截断时插在中间的一句过渡；用摘要本身的语气，读起来像日记里的一段过渡而不是机器的省略号 */
+internal const val BLOCK_OMITTED_NOTE = "后来还发生了一些事情，不过有些模糊了。"
+
+/** 粗略估 token：本地没有分词器，按中英文各自的字符密度折算，误差 ±10% 够用 */
+internal fun estimateTokens(text: String): Int {
+    var cjk = 0
+    for (ch in text) if (ch.code >= 0x2E80) cjk++
+    return ceil(cjk / 1.5 + (text.length - cjk) / 4.0).toInt()
 }
 
-/** 锚点覆盖的日期：这几天的 recall 条目不召回，避免和提示词里的锚点重复 */
-fun List<MemoryBlock>.anchorDates(today: LocalDate = LocalDate.now()): Set<LocalDate> =
-    anchorBlocks(today).map { it.date }.toSet()
+/** 截断后实际进上下文的一块 */
+data class InjectedBlock(
+    val block: MemoryBlock,
+    val text: String,
+    /** 被截断过：内容只有一部分在上下文里，这一天不能算「完整注入」 */
+    val truncated: Boolean,
+)
+
+/**
+ * 这次请求注入哪些块、各自的正文。
+ *
+ * 从新到旧往预算里填：最近的块先保证，装不下就停（不回填更旧的，免得叙事中间缺一段还接着讲）。
+ * 只有「最新一块自己就超预算」时才裁它——头尾各留一段，中间用一句过渡接上：
+ * 开头是时间锚点和起因，结尾是这次对话结束时各自的状态，都丢了接不上话；中段事件靠 recall 补。
+ */
+fun List<MemoryBlock>.blocksToInject(
+    budgetTokens: Int = BLOCK_INJECT_BUDGET_TOKENS,
+): List<InjectedBlock> {
+    val ordered = filter { it.summary.isNotBlank() }.sortedByDescending { it.name }
+    val picked = mutableListOf<InjectedBlock>()
+    var left = budgetTokens
+    for (block in ordered) {
+        val cost = estimateTokens(block.summary)
+        when {
+            cost <= left -> {
+                picked += InjectedBlock(block, block.summary, truncated = false)
+                left -= cost
+            }
+
+            picked.isEmpty() -> {
+                picked += InjectedBlock(block, truncateForBudget(block.summary, left), truncated = true)
+                left = 0
+            }
+
+            else -> break
+        }
+    }
+    return picked.sortedBy { it.block.name }
+}
+
+/**
+ * 这一天要不要从召回里排除：只有当天的**已整理块全部**都完整进了上下文，才算「已经在提示词里」。
+ *
+ * 只进了一部分、或者有块被裁过，那天仍然允许召回——宁可和上下文重复一点，也不能把没进去的内容漏掉。
+ */
+fun List<MemoryBlock>.recallExcludedDates(
+    budgetTokens: Int = BLOCK_INJECT_BUDGET_TOKENS,
+): Set<LocalDate> {
+    val injected = blocksToInject(budgetTokens)
+    val injectedPaths = injected.map { it.block.path }.toSet()
+    val truncatedPaths = injected.filter { it.truncated }.map { it.block.path }.toSet()
+    return filter { it.status == MemoryBlock.Status.DIGESTED && it.summary.isNotBlank() }
+        .groupBy { it.date }
+        .filterValues { blocks ->
+            blocks.all { it.path in injectedPaths && it.path !in truncatedPaths }
+        }
+        .keys
+}
+
+/** 截到 [budgetTokens] 左右：头 60% 保时间锚点和起因，尾 40% 保「结束时各自的状态」，中间接一句过渡 */
+private fun truncateForBudget(text: String, budgetTokens: Int): String {
+    if (budgetTokens <= 0) return text
+    val cost = estimateTokens(text)
+    if (cost <= budgetTokens) return text
+    val allowed = (text.length.toDouble() * budgetTokens / cost).toInt().coerceIn(1, text.length)
+    val headEnd = cutHead(text, (allowed * 0.6).toInt().coerceAtLeast(1))
+    val tailStart = cutTail(text, text.length - (allowed - headEnd).coerceAtLeast(1))
+    if (tailStart <= headEnd) return text.take(allowed).trimEnd()
+    return buildString {
+        append(text.substring(0, headEnd).trimEnd())
+        appendLine()
+        appendLine()
+        appendLine(BLOCK_OMITTED_NOTE)
+        appendLine()
+        append(text.substring(tailStart).trimStart())
+    }
+}
+
+// 切点按段落（空行）对齐，退而求其次按换行，实在没有才硬切
+private fun cutHead(text: String, limit: Int): Int {
+    if (limit >= text.length) return text.length
+    val paragraph = text.lastIndexOf("\n\n", limit)
+    if (paragraph >= limit / 2) return paragraph
+    val line = text.lastIndexOf('\n', limit)
+    return if (line >= limit / 2) line else limit
+}
+
+private fun cutTail(text: String, start: Int): Int {
+    if (start <= 0) return 0
+    val limit = start + (text.length - start) / 2
+    val paragraph = text.indexOf("\n\n", start)
+    if (paragraph in start..limit) return paragraph + 2
+    val line = text.indexOf('\n', start)
+    return if (line in start..limit) line + 1 else start
+}

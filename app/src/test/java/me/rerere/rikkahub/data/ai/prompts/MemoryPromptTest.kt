@@ -68,29 +68,33 @@ class MemoryPromptTest {
     }
 
     @Test
-    fun `yesterday's diary stays when today also has one, and no diary appears in the listing`() {
+    fun `every block is injected while it fits the budget, oldest first`() {
         val todays = MemoryFile(MemoryFile.diaryPathOf(today), "- 今天的事\n", updatedAt = 0)
-        val older = MemoryFile(MemoryFile.diaryPathOf(today.minusDays(3)), "- 三天前的事\n", updatedAt = 0)
 
         val prompt = buildMemoryPrompt(listOf(diary, todays, older), today)
 
-        // 当天有新压缩时双篇注入：昨天（保底）+ 今天；更早的、断档前的都不进来
-        assertEquals(2, Regex("<diary ").findAll(prompt).count())
+        // 预算装得下就都进：按时间正序，和窗口按天无关
+        assertEquals(3, Regex("<diary ").findAll(prompt).count())
+        assertTrue(prompt.indexOf("2026-10-20") < prompt.indexOf("2026-10-22"))
         assertTrue(prompt.indexOf("2026-10-22") < prompt.indexOf("2026-10-23"))
+        assertTrue(prompt.contains("三天前的事"))
         assertTrue(prompt.contains("早上去了医院"))
         assertTrue(prompt.contains("今天的事"))
-        assertFalse(prompt.contains("三天前的事"))
         // 日记由压缩写入，既不进清单也不通过工具读
         assertFalse(prompt.block("memory_listing").contains("/diary/"))
     }
 
     @Test
-    fun `when today has no diary only the baseline day is injected`() {
-        val prompt = buildMemoryPrompt(listOf(diary, older), today)
+    fun `blocks past the budget are left out instead of being cut in half`() {
+        val long = "长".repeat(3000) // ≈2000 token，两份就是 4000，超过 3000 的预算
+        val todays = MemoryFile(MemoryFile.diaryPathOf(today), long, updatedAt = 0)
+        val yesterday = MemoryFile(MemoryFile.diaryPathOf(today.minusDays(1)), long, updatedAt = 0)
 
+        val prompt = buildMemoryPrompt(listOf(yesterday, todays), today)
+
+        // 最新的先进，装完剩下的不够第二份，更旧的不再进（不塞半截）
         assertEquals(1, Regex("<diary ").findAll(prompt).count())
-        assertTrue(prompt.contains("2026-10-22"))
-        assertTrue(prompt.contains("早上去了医院"))
+        assertTrue(prompt.contains("2026-10-23"))
     }
 
     @Test
