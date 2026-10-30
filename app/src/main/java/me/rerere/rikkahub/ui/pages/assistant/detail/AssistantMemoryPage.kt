@@ -530,12 +530,22 @@ private fun memoryConsolidationSummary(status: MemoryConsolidationStatus): Strin
     return when {
         status.running -> stringResource(R.string.memory_dreaming)
         lastRun?.error != null -> lastRun.resultText()
-        else -> listOfNotNull(
-            status.pendingTurns.takeIf { it > 0 }?.let {
-                stringResource(R.string.assistant_page_memory_dream_pending, it)
-            },
-            lastRun?.let { "${relativeTimeOf(it.finishedAt)}: ${it.resultText()} (${durationTextOf(it.duration)})" },
-        ).joinToString("\n").ifEmpty { stringResource(R.string.assistant_page_memory_dream_hint) }
+        else -> {
+            // 候选是压缩块，不是「又聊了几轮」：没压缩的对话永远不会出现在这里
+            val pending = if (status.pendingBlocks > 0) {
+                stringResource(
+                    R.string.assistant_page_memory_dream_pending,
+                    status.pendingBlocks,
+                    status.pendingTurns,
+                )
+            } else {
+                stringResource(R.string.assistant_page_memory_dream_no_backlog)
+            }
+            listOfNotNull(
+                pending,
+                lastRun?.let { "${relativeTimeOf(it.finishedAt)}: ${it.resultText()} (${durationTextOf(it.duration)})" },
+            ).joinToString("\n")
+        }
     }
 }
 

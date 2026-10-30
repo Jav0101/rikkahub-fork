@@ -23,9 +23,10 @@ class MemoryConsolidationSchedulerTest {
 
     private class Call(val conversationIds: Set<Uuid>, val fullReview: Boolean)
 
-    /** 扮演数据库和模型：[pending] 是还没整理的轮数，整理成功后清掉 */
+    /** 扮演数据库和模型：[pending] 是还没整理的轮数、[blocks] 是还没整理的块数，整理成功后清掉 */
     private inner class FakeWorker : MemoryConsolidationWorker {
         val pending = mutableMapOf<Uuid, Int>()
+        val blocks = mutableMapOf<Uuid, Int>()
 
         // 不在这里的对话都属于 memoryId
         val memoryIdOf = mutableMapOf<Uuid, String>()
@@ -49,7 +50,13 @@ class MemoryConsolidationSchedulerTest {
         var stuck = false
 
         private fun item(id: Uuid, turns: Int) =
-            PendingMemoryConversation(id, memoryIdOf[id] ?: memoryId, turns, automatic = id !in manual)
+            PendingMemoryConversation(
+                id,
+                memoryIdOf[id] ?: memoryId,
+                turns,
+                blocks = blocks[id] ?: 1,
+                automatic = id !in manual,
+            )
 
         override suspend fun pendingOf(conversation: Conversation) =
             pending[conversation.id]?.let { item(conversation.id, it) }
@@ -65,6 +72,7 @@ class MemoryConsolidationSchedulerTest {
 
         override suspend fun markConsolidated(conversation: Conversation) {
             pending.remove(conversation.id)
+            blocks.remove(conversation.id)
         }
 
         override suspend fun consolidate(
@@ -81,6 +89,7 @@ class MemoryConsolidationSchedulerTest {
                 batch.forEach { id ->
                     val left = pending.getValue(id) - turnsPerRun
                     if (left > 0) pending[id] = left else pending.remove(id)
+                    if (left > 0) blocks[id] = 1 else blocks.remove(id)
                 }
             }
             return MemoryConsolidationRun(
@@ -108,11 +117,16 @@ class MemoryConsolidationSchedulerTest {
         },
         isAppVisible = { appVisible },
         idleDelay = 2.minutes,
-        maxPendingTurns = 3,
+        maxPendingBlocks = 2,
     )
 
-    private fun MemoryConsolidationScheduler.finishTurn(conversation: Conversation, pendingTurns: Int) {
+    private fun MemoryConsolidationScheduler.finishTurn(
+        conversation: Conversation,
+        pendingTurns: Int,
+        pendingBlocks: Int = 1,
+    ) {
         worker.pending[conversation.id] = pendingTurns
+        worker.blocks[conversation.id] = pendingBlocks
         onTurnFinished(conversation)
     }
 
@@ -125,20 +139,23 @@ class MemoryConsolidationSchedulerTest {
         scheduler.finishTurn(chat, pendingTurns = 2)
         advanceTimeBy(2.minutes - 1.seconds)
         assertTrue(worker.calls.isEmpty())
-        assertEquals(2, scheduler.statusOf(memoryId).first().pendingTurns)
+        val waiting = scheduler.statusOf(memoryId).first()
+        assertEquals(1, waiting.pendingBlocks)
+        assertEquals(2, waiting.pendingTurns)
 
         advanceTimeBy(2.seconds)
 
         assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
         assertFalse(worker.calls.single().fullReview)
+        assertEquals(0, scheduler.statusOf(memoryId).first().pendingBlocks)
         assertEquals(0, scheduler.statusOf(memoryId).first().pendingTurns)
     }
 
     @Test
-    fun `reaching the turn limit consolidates without waiting`() = runTest {
+    fun `enough pending blocks consolidate without waiting`() = runTest {
         val scheduler = scheduler()
 
-        scheduler.finishTurn(chat, pendingTurns = 3)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
         runCurrent()
 
         assertEquals(1, worker.calls.size)
@@ -167,7 +184,7 @@ class MemoryConsolidationSchedulerTest {
         val scheduler = scheduler()
         worker.gate = CompletableDeferred()
 
-        scheduler.finishTurn(chat, pendingTurns = 3)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
         runCurrent()
         assertEquals(1, activeHolds)
 
@@ -233,11 +250,11 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `reaching the turn limit while the app is hidden consolidates without waiting`() = runTest {
+    fun `enough pending blocks while the app is hidden consolidate without waiting`() = runTest {
         val scheduler = scheduler()
         appVisible = false
 
-        scheduler.finishTurn(chat, pendingTurns = 3)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
         runCurrent()
 
         assertEquals(1, worker.calls.size)
@@ -269,7 +286,7 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `a failed run is reported, keeps the turns pending and is not retried on its own`() = runTest {
+    fun `a failed run is reported, keeps the blocks pending and is not retried on its own`() = runTest {
         val scheduler = scheduler()
         worker.failure = IllegalStateException("model unavailable")
 
@@ -279,6 +296,7 @@ class MemoryConsolidationSchedulerTest {
         assertEquals(1, worker.calls.size)
         val status = scheduler.statusOf(memoryId).first()
         assertEquals("model unavailable", status.lastRun?.error)
+        assertEquals(1, status.pendingBlocks)
         assertEquals(3, status.pendingTurns)
         assertFalse(status.running)
 
@@ -288,9 +306,15 @@ class MemoryConsolidationSchedulerTest {
         runCurrent()
         assertEquals(1, worker.calls.size)
 
-        // 下一轮对话结束时连同之前的一起重试
+        // 又聊了几轮也不重试：内容没变，失败了就是失败了，等用户手动来
         worker.failure = null
         scheduler.finishTurn(chat, pendingTurns = 4)
+        runCurrent()
+        assertEquals(1, worker.calls.size)
+
+        // 压缩出了新块才算内容变了，这时允许自动重试
+        worker.blocks[chat.id] = 2
+        scheduler.onBlockCreated(chat)
         runCurrent()
         assertEquals(2, worker.calls.size)
         assertNull(scheduler.statusOf(memoryId).first().lastRun?.error)
@@ -301,7 +325,7 @@ class MemoryConsolidationSchedulerTest {
         val scheduler = scheduler()
         worker.gate = CompletableDeferred()
 
-        scheduler.finishTurn(chat, pendingTurns = 3)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
         runCurrent()
         assertTrue(scheduler.statusOf(memoryId).first().running)
 
@@ -321,7 +345,7 @@ class MemoryConsolidationSchedulerTest {
         val scheduler = scheduler()
         worker.scanGate = CompletableDeferred()
 
-        scheduler.finishTurn(chat, pendingTurns = 3)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
         runCurrent()
         // 整理完了，正在重新查数据库；这时另一个对话的一轮结束了，查询结果里没有它
         assertEquals(1, worker.calls.size)

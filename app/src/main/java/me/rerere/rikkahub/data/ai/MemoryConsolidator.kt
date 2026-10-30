@@ -54,8 +54,6 @@ private const val MAX_CONVERSATIONS_PER_RUN = 8
 /** 一次请求最多带多少轮。块超过这个数就切成几批，全部成功才把块标成已整理 */
 private const val MAX_TURNS_PER_UNIT = 32
 
-private const val RECENT_CONTEXT_MESSAGES = 6
-private const val RECENT_CONTEXT_MESSAGE_LENGTH = 500
 private const val USER_MESSAGE_LENGTH = 8000
 private const val ASSISTANT_MESSAGE_LENGTH = 2000
 
@@ -98,6 +96,7 @@ class MemoryConsolidator(
                 conversationId = conversation.id,
                 memoryId = assistant.memoryId,
                 turns = blocks.sumOf { messagesOf(conversation, it).count { m -> m.value.role == MessageRole.USER } },
+                blocks = blocks.size,
                 automatic = assistant.autoConsolidateMemory,
             )
         }
@@ -128,6 +127,7 @@ class MemoryConsolidator(
                     conversationId = id,
                     memoryId = memoryId,
                     turns = turns,
+                    blocks = blocks.size,
                     automatic = assistant.autoConsolidateMemory,
                 )
             }
@@ -378,21 +378,20 @@ class MemoryConsolidator(
         return units
     }
 
-    private fun inputOf(conversation: Conversation, turns: List<MemoryTurn>): MemoryConsolidationConversation {
-        val messages = conversation.dialogueMessages().withIndex().filterNot { it.value.isContextCheckpoint }
-        val firstPosition = turns.first().position
-        return MemoryConsolidationConversation(
+    /**
+     * 一次整理的输入：只有块覆盖的那几轮对话原文。
+     *
+     * 刻意不带「块开始之前的前情」：块边界就是整理边界，前情会把上一次已经消化的内容再喂一遍；
+     * 检查点（上一段的摘要/块名）也不算对话，一律不进转录。
+     */
+    private fun inputOf(conversation: Conversation, turns: List<MemoryTurn>): MemoryConsolidationConversation =
+        MemoryConsolidationConversation(
             id = conversation.id.toString(),
             title = conversation.title,
-            recentContext = messages
-                .filter { it.index < firstPosition }
-                .takeLast(RECENT_CONTEXT_MESSAGES)
-                .toMemoryTranscript(RECENT_CONTEXT_MESSAGE_LENGTH, RECENT_CONTEXT_MESSAGE_LENGTH),
             newTurns = turns
                 .flatMap { it.messages }
                 .toMemoryTranscript(USER_MESSAGE_LENGTH, ASSISTANT_MESSAGE_LENGTH),
         )
-    }
 
     private suspend fun pendingBlocksOf(memoryId: String): List<MemoryBlock> =
         memoryRepository.getFiles(memoryId).mapNotNull { MemoryBlock.parse(it) }.pendingBlocks()
@@ -439,10 +438,9 @@ private fun Settings.consolidationModel(
 }
 
 /**
- * 一轮对话：一条用户消息和它之后直到下一条用户消息之前的回复，消息带着在对话里的位置
+ * 一轮对话：一条用户消息和它之后直到下一条用户消息之前的回复
  */
 internal class MemoryTurn(val messages: List<IndexedValue<UIMessage>>) {
-    val position: Int get() = messages.first().index
     val userMessage: UIMessage get() = messages.first().value
 
     /** 这一轮属于哪天，做梦按它把块拆到各自的日期里 */

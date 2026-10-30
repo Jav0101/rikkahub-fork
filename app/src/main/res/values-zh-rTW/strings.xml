@@ -1569,9 +1569,8 @@
   <string name="memory_dream_notification_text">正在把聊天整理成記憶</string>
   <string name="assistant_page_memory_dream_now">立即做夢</string>
   <string name="assistant_page_memory_dream_retry">重試</string>
-  <string name="assistant_page_memory_dream_pending">待整理的對話：%d 輪</string>
-  <string name="assistant_page_memory_dream_hint">聊天停下來後，把對話整理成記憶</string>
-  <string name="assistant_page_memory_dream_no_backlog">目前沒有積壓的日記——先壓縮一次對話</string>
+  <string name="assistant_page_memory_dream_pending">待整理的壓縮塊：%1$d 塊（%2$d 輪）</string>
+  <string name="assistant_page_memory_dream_no_backlog">沒有待整理的壓縮塊</string>
   <string name="assistant_page_memory_dream_failed">做夢失敗：%s</string>
   <string name="assistant_page_memory_dream_no_changes">沒有新內容可記住</string>
   <string name="assistant_page_memory_dream_updated">記憶已更新：%s</string>
@@ -1615,7 +1614,7 @@
   <string name="chat_page_compress_handle_pending_tools">請先處理待完成的工具呼叫，再進行壓縮</string>
   <string name="chat_page_compress_tool_call_response">模型嘗試呼叫工具，而非撰寫摘要。請再試一次。</string>
   <string name="assistant_page_memory_auto_dream">自動做夢</string>
-  <string name="assistant_page_memory_auto_dream_desc">對話暫停後，在背景將對話轉為記憶。關閉時，只有在你點選「立即做夢」時才會執行此操作</string>
+  <string name="assistant_page_memory_auto_dream_desc">壓縮對話後，在背景把壓縮塊整理成記憶。關閉時，只有在你點選「立即做夢」時才會執行此操作</string>
   <string name="assistant_page_memory_persona">參考角色設定</string>
   <string name="assistant_page_memory_persona_desc">把這個助手的系統提示詞一併交給背景整理，讓它知道你們的關係、以及什麼對這個人重要。會明確告訴它不要扮演角色、也不要記錄它自己那一側</string>
   <string name="chat_message_usage_title">用量</string>

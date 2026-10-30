@@ -169,7 +169,7 @@ private fun buildPersonaBlock(persona: String): String = buildString {
 private val MEMORY_CONSOLIDATION_WORKFLOW = """
     ## Workflow
 
-    1. List the facts the user stated in <new_turns> that pass the "only what the user said" test. Extract only from what the user said; what the assistant said only helps you understand what the user was responding to. <recent_context> is for understanding only.
+    1. List the facts the user stated in <new_turns> that pass the "only what the user said" test. Extract only from what the user said; what the assistant said only helps you understand what the user was responding to.
     2. Drop anything the files already have. A rephrasing counts as already there.
     3. Split the rest with one question: will this still hold in three months? Yes -> a file. No -> /recall.md. If it looks like both, write it to both.
     4. For existing files: memory_read first, then memory_str_replace or memory_append. For new files: memory_write with if_version="new". The version attribute on profile and preferences can be passed as if_version directly.
@@ -262,9 +262,6 @@ internal fun buildMemoryConsolidationInput(
         // 标题来自模型生成或用户输入，去掉会破坏标签的字符
         val title = conversation.title.replace(Regex("[\"<>\\n]"), " ").trim().ifEmpty { "Untitled" }
         appendLine("<conversation id=\"${conversation.id}\" title=\"$title\">")
-        appendLine("<recent_context>")
-        appendLine(conversation.recentContext.ifBlank { "(none)" })
-        appendLine("</recent_context>")
         appendLine("<new_turns>")
         appendLine(conversation.newTurns)
         appendLine("</new_turns>")
@@ -276,7 +273,6 @@ internal fun buildMemoryConsolidationInput(
 internal data class MemoryConsolidationConversation(
     val id: String,
     val title: String,
-    val recentContext: String,
     val newTurns: String,
 )
 

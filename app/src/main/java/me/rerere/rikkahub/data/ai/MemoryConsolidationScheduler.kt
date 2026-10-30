@@ -30,6 +30,8 @@ data class PendingMemoryConversation(
     val conversationId: Uuid,
     val memoryId: String,
     val turns: Int,
+    /** 这个对话里待整理的压缩块数：攒够几块就不再等空闲，直接整理 */
+    val blocks: Int = 1,
     /**
      * 助手是否开着自动整理；关着时只记下待整理的轮数，等用户手动整理。
      * 是记下时的设置，改了开关要等下次查到这个对话才更新
@@ -70,6 +72,7 @@ internal operator fun MemoryConsolidationRun.plus(next: MemoryConsolidationRun):
 }
 
 data class MemoryConsolidationStatus(
+    val pendingBlocks: Int = 0,
     val pendingTurns: Int = 0,
     val running: Boolean = false,
     val lastRun: MemoryConsolidationRun? = null,
@@ -77,14 +80,14 @@ data class MemoryConsolidationStatus(
 
 /** 调度器依赖的整理能力，由 [MemoryConsolidator] 实现 */
 interface MemoryConsolidationWorker {
-    /** [conversation] 里还没整理的轮次；助手没开记忆或没有新的轮次时返回 null，没开自动整理也照样返回 */
+    /** [conversation] 里还没整理的块和轮数；助手没开记忆或没有待整理的块时返回 null，没开自动整理也照样返回 */
     suspend fun pendingOf(conversation: Conversation): PendingMemoryConversation?
 
     /** 可能有对话没整理完的记忆库。只按更新时间粗筛，不保证真有新的轮次 */
     suspend fun memoryIdsWithUpdates(): List<String>
 
     /**
-     * 从数据库里找出记忆库 [memoryId] 下还有轮次没整理的对话。
+     * 从数据库里找出记忆库 [memoryId] 下还有块没整理的对话。
      * 开着和关了自动整理的助手各自最多返回一次整理能处理的数量
      */
     suspend fun findPending(memoryId: String): List<PendingMemoryConversation>
@@ -109,7 +112,7 @@ fun interface MemoryDreamKeepAlive {
 }
 
 /**
- * 决定什么时候整理记忆：对话空闲一段时间后、攒够轮数时、用户离开对话或切走应用时，或者用户手动触发。
+ * 决定什么时候整理记忆：对话空闲一段时间后、攒够待整理的块时、用户离开对话或切走应用时，或者用户手动触发。
  * 助手关了自动整理时，它的对话只在用户手动触发时整理。
  *
  * 整理以记忆库为单位，一次覆盖这个记忆库下所有有新内容的对话；同一个记忆库同一时间只跑一次。
@@ -121,7 +124,8 @@ class MemoryConsolidationScheduler(
     // 应用是否有界面在前台
     private val isAppVisible: () -> Boolean = { true },
     private val idleDelay: Duration = 2.minutes,
-    private val maxPendingTurns: Int = 6,
+    // 攒够几个待整理的块就不再等空闲。单位是块不是轮：一轮对话不会产生候选，压缩才产生
+    private val maxPendingBlocks: Int = 2,
     // 一次整理（自动或手动）的总时长上限：只防连接挂死这类故障，正常整理碰不到它。
     // 超时不是失败重试的开关：已推进的进度都在数据库里，没整理完的轮次保持待整理
     private val runTimeout: Duration = 20.minutes,
@@ -141,8 +145,18 @@ class MemoryConsolidationScheduler(
     fun statusOf(memoryId: String): Flow<MemoryConsolidationStatus> =
         status.map { it[memoryId] ?: MemoryConsolidationStatus() }.distinctUntilChanged()
 
-    /** 一轮对话结束：空闲一段时间后整理，攒够轮数就不再等 */
-    fun onTurnFinished(conversation: Conversation) {
+    /** 一轮对话结束：空闲一段时间后整理（一轮对话本身不产生候选，只刷新待整理的块） */
+    fun onTurnFinished(conversation: Conversation) = schedule(conversation, newBlock = false)
+
+    /**
+     * 压缩产出了一个待整理的块。
+     *
+     * 新块落地说明内容变了，之前那次失败不再代表现在：清掉失败标记重新排队。
+     * 普通一轮对话结束不做这件事，否则整理失败后每聊一句都会再试一遍。
+     */
+    fun onBlockCreated(conversation: Conversation) = schedule(conversation, newBlock = true)
+
+    private fun schedule(conversation: Conversation, newBlock: Boolean) {
         // 应用不在前台时，聊天生成的前台服务一释放进程就可能被冻结，空闲计时走不完。
         // 所以趁它还在先把保活占住，一直占到这次整理结束
         val hold = if (isAppVisible()) null else keepAlive.acquire()
@@ -150,9 +164,9 @@ class MemoryConsolidationScheduler(
             var handedOver = false
             try {
                 val item = worker.pendingOf(conversation) ?: return@launch
-                markPending(item)
+                markPending(item, newBlock)
                 if (!item.automatic) return@launch
-                if (item.turns >= maxPendingTurns) {
+                if (item.blocks >= maxPendingBlocks) {
                     runAutomatically(item.memoryId)
                 } else {
                     restartTimer(item.memoryId, hold)
@@ -163,9 +177,6 @@ class MemoryConsolidationScheduler(
             }
         }
     }
-
-    /** 压缩产出了一个待整理的块：和一轮对话结束时一样排队，空闲一会儿就整理 */
-    fun onBlockCreated(conversation: Conversation) = onTurnFinished(conversation)
 
     /** [fork] 是从另一个对话分叉出来的：复制过来的轮次由原对话负责整理，这里不再整理一遍 */
     suspend fun onConversationForked(fork: Conversation) {
@@ -326,8 +337,8 @@ class MemoryConsolidationScheduler(
         synchronized(lock) { timers.remove(memoryId) }?.cancel()
     }
 
-    private fun markPending(item: PendingMemoryConversation) {
-        synchronized(lock) { failed -= item.memoryId }
+    private fun markPending(item: PendingMemoryConversation, newBlock: Boolean) {
+        if (newBlock) synchronized(lock) { failed -= item.memoryId }
         mergePending(item.memoryId, listOf(item))
     }
 
@@ -341,7 +352,12 @@ class MemoryConsolidationScheduler(
             (pending[memoryId].orEmpty() + items.associateBy { it.conversationId })
                 .also { pending[memoryId] = it }
         }
-        updateStatus(memoryId) { it.copy(pendingTurns = conversations.values.sumOf { it.turns }) }
+        updateStatus(memoryId) {
+            it.copy(
+                pendingBlocks = conversations.values.sumOf { item -> item.blocks },
+                pendingTurns = conversations.values.sumOf { item -> item.turns },
+            )
+        }
         return conversations.hasAutomatic()
     }
 

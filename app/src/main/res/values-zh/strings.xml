@@ -1576,9 +1576,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="memory_dream_notification_text">正在把聊天整理成记忆</string>
   <string name="assistant_page_memory_dream_now">立即做梦</string>
   <string name="assistant_page_memory_dream_retry">重试</string>
-  <string name="assistant_page_memory_dream_pending">待整理的对话：%d 轮</string>
-  <string name="assistant_page_memory_dream_hint">聊天停下来后，把对话整理成记忆</string>
-  <string name="assistant_page_memory_dream_no_backlog">当前没有积压的日记——先压缩一次对话</string>
+  <string name="assistant_page_memory_dream_pending">待整理的压缩块：%1$d 块（%2$d 轮）</string>
+  <string name="assistant_page_memory_dream_no_backlog">没有待整理的压缩块</string>
   <string name="assistant_page_memory_dream_failed">做梦失败：%s</string>
   <string name="assistant_page_memory_dream_no_changes">没有新的内容需要记住</string>
   <string name="assistant_page_memory_dream_updated">记忆已更新：%s</string>
@@ -1622,7 +1621,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_page_compress_handle_pending_tools">压缩前请先处理待处理的工具调用</string>
   <string name="chat_page_compress_tool_call_response">模型试图调用工具，而不是编写摘要。请重试。</string>
   <string name="assistant_page_memory_auto_dream">自动做梦</string>
-  <string name="assistant_page_memory_auto_dream_desc">聊天暂停后，在后台将聊天内容转为记忆。关闭后，仅在点击“立即做梦”时执行此操作</string>
+  <string name="assistant_page_memory_auto_dream_desc">压缩对话后，在后台把压缩块整理成记忆。关闭后，仅在点击“立即做梦”时执行此操作</string>
   <string name="assistant_page_memory_persona">参考角色设定</string>
   <string name="assistant_page_memory_persona_desc">把这个助手的系统提示词一并交给后台整理，让它知道你们的关系、以及什么对这个人重要。会明确告诉它不要扮演角色、也不要记录它自己那一侧</string>
   <string name="chat_message_usage_title">用量</string>

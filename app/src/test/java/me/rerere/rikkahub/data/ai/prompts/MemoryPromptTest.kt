@@ -109,7 +109,6 @@ class MemoryPromptTest {
         val conversation = MemoryConsolidationConversation(
             id = "c-1",
             title = "搬家",
-            recentContext = "[USER #2]: What about the weather",
             newTurns = "[USER #4]: I moved to Hangzhou",
         )
 
@@ -121,6 +120,8 @@ class MemoryPromptTest {
         assertEquals("(none is not expected here)".let { "[USER #4]: I moved to Hangzhou" }, input.block("new_turns"))
         // 日记由压缩写入、只注入主对话，不进整理
         assertFalse(input.contains("<diary"))
+        // 只发块覆盖的那段对话：不带前情，也不带上一段的摘要
+        assertFalse(input.contains("<recent_context>"))
     }
 
     @Test

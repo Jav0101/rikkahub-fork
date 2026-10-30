@@ -868,7 +868,10 @@ class ChatService(
             // 压缩产物落成一块：后台整理只读块覆盖的那段原文，摘要本身只给主对话看。
             // 先写块再插检查点——写失败就整个失败，不会出现"摘要没了、指针还在"的窟窿。
             val assistant = settings.getAssistantOf(conversation)
-            val compressed = conversation.currentMessages.take(endIndex)
+            // 块的覆盖范围只到这次压缩的那一段：上一个检查点之前的历史早就被它前面那块消化过了，
+            // 再算进来会让块越滚越大，做梦每次都把整段历史重新提炼一遍
+            val compressed = nodes.subList(checkpointIndex + 1, endIndex)
+                .map { it.currentMessage }
                 .filterNot { it.isContextCheckpoint }
             val blockName = if (assistant.enableMemory && compressed.isNotEmpty()) {
                 MemoryBlock.create(
