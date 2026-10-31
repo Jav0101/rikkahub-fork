@@ -163,7 +163,13 @@ class MemoryConsolidationScheduler(
         scope.launch {
             var handedOver = false
             try {
-                val item = worker.pendingOf(conversation) ?: return@launch
+                val item = worker.pendingOf(conversation)
+                if (item == null) {
+                    // 块被删掉了（或助手关了记忆）：把先前记下的清掉，
+                    // 否则状态里一直挂着一个已经不存在的待整理块
+                    forget(conversation.id)
+                    return@launch
+                }
                 markPending(item, newBlock)
                 if (!item.automatic) return@launch
                 if (item.blocks >= maxPendingBlocks) {
@@ -335,6 +341,27 @@ class MemoryConsolidationScheduler(
 
     private fun cancelTimer(memoryId: String) {
         synchronized(lock) { timers.remove(memoryId) }?.cancel()
+    }
+
+    /** 这个对话已经没有待整理的块了：把它从记录里摘掉，并重算受影响记忆库的计数 */
+    private fun forget(conversationId: Uuid) {
+        val left = mutableMapOf<String, Map<Uuid, PendingMemoryConversation>>()
+        synchronized(lock) {
+            for ((memoryId, items) in pending) {
+                if (conversationId !in items) continue
+                val remaining = items - conversationId
+                pending[memoryId] = remaining
+                left[memoryId] = remaining
+            }
+        }
+        for ((memoryId, items) in left) {
+            updateStatus(memoryId) {
+                it.copy(
+                    pendingBlocks = items.values.sumOf { item -> item.blocks },
+                    pendingTurns = items.values.sumOf { item -> item.turns },
+                )
+            }
+        }
     }
 
     private fun markPending(item: PendingMemoryConversation, newBlock: Boolean) {

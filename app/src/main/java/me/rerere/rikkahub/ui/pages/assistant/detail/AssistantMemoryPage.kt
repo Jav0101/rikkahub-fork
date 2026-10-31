@@ -505,10 +505,15 @@ private fun MemoryConsolidationSection(
     onOrganize: () -> Unit,
 ) {
     val lastRun = status.lastRun
+    // 直接数块文件，不用调度器缓存里的计数：块被删掉时那边不会立刻更新，
+    // 会一直显示一个已经不存在的「待整理 1 块」
+    val pendingBlocks = remember(memories) {
+        memories.mapNotNull { MemoryBlock.parse(it) }.count { it.isPending }
+    }
     CardGroup {
         item(
             headlineContent = { Text(stringResource(R.string.memory_dream_title)) },
-            supportingContent = { Text(memoryConsolidationSummary(status)) },
+            supportingContent = { Text(memoryConsolidationSummary(status, pendingBlocks)) },
             trailingContent = {
                 if (status.running) {
                     ContainedLoadingIndicator(modifier = Modifier.size(32.dp))
@@ -552,19 +557,15 @@ private fun injectionSummary(memories: List<MemoryFile>): String {
 }
 
 @Composable
-private fun memoryConsolidationSummary(status: MemoryConsolidationStatus): String {
+private fun memoryConsolidationSummary(status: MemoryConsolidationStatus, pendingBlocks: Int): String {
     val lastRun = status.lastRun
     return when {
         status.running -> stringResource(R.string.memory_dreaming)
         lastRun?.error != null -> lastRun.resultText()
         else -> {
             // 候选是压缩块，不是「又聊了几轮」：没压缩的对话永远不会出现在这里
-            val pending = if (status.pendingBlocks > 0) {
-                stringResource(
-                    R.string.assistant_page_memory_dream_pending,
-                    status.pendingBlocks,
-                    status.pendingTurns,
-                )
+            val pending = if (pendingBlocks > 0) {
+                stringResource(R.string.assistant_page_memory_dream_pending, pendingBlocks)
             } else {
                 stringResource(R.string.assistant_page_memory_dream_no_backlog)
             }

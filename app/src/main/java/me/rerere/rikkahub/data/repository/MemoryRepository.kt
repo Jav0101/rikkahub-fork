@@ -51,7 +51,11 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
         path: String,
         content: String,
         ifVersion: String? = null,
-    ): MemoryWriteResult = update(assistantId, path, ifVersion, allowCreate = true) { Edit.Content(content) }
+        /** false 时不刷新 updatedAt：只改状态这类"内容没变实质"的写入，别让它看起来像被重写过 */
+        touch: Boolean = true,
+    ): MemoryWriteResult = update(assistantId, path, ifVersion, allowCreate = true, touch = touch) {
+        Edit.Content(content)
+    }
 
     /** 把唯一匹配的 [oldStr] 换成 [newStr]，[newStr] 为空即删除 */
     suspend fun replaceInFile(
@@ -119,6 +123,7 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
         path: String,
         ifVersion: String?,
         allowCreate: Boolean = false,
+        touch: Boolean = true,
         edit: (current: String) -> Edit,
     ): MemoryWriteResult = writeLock.withLock {
         val normalized = MemoryFile.normalizePath(path) ?: return invalidPath(path)
@@ -146,7 +151,7 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
             assistantId = assistantId,
             path = normalized,
             content = content,
-            updatedAt = System.currentTimeMillis(),
+            updatedAt = if (touch) System.currentTimeMillis() else current?.updatedAt ?: System.currentTimeMillis(),
         )
         memoryDAO.upsertFile(entity)
         MemoryWriteResult.Success(entity.toMemoryFile())

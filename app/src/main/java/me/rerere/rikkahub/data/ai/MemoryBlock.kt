@@ -145,7 +145,9 @@ suspend fun markBlockDigested(repository: MemoryRepository, memoryId: String, bl
     val updated = file.content.replaceFirst(STATUS_LINE, "status: digested")
     if (updated == file.content) return
     runCatching {
-        repository.writeFile(memoryId, block.path, updated, file.version)
+        // touch = false：翻状态不算内容更新，别把「更新于」刷成刚才，
+        // 否则看起来像摘要被重写了。版本的乐观锁用的是内容哈希，不受影响
+        repository.writeFile(memoryId, block.path, updated, file.version, touch = false)
     }.onFailure { Logging.log(TAG, "mark digested ${block.path}: $it") }
 }
 
@@ -153,7 +155,12 @@ suspend fun markBlockDigested(repository: MemoryRepository, memoryId: String, bl
 fun List<MemoryBlock>.pendingBlocks(): List<MemoryBlock> =
     filter { it.isPending }.sortedBy { it.fromMs ?: 0L }
 
-/** 一次注入的预算：约 3000 token。中文约 1.5 字/token，英文和符号约 4 字符/token */
+/**
+ * 已整理的历史锚点一次能占多少预算：约 1000 token。
+ * 中文约 1.5 字/token，英文和符号约 4 字符/token。
+ *
+ * 只约束已整理的块——待整理的块不占预算，见 [blocksToInject]。
+ */
 internal const val BLOCK_INJECT_BUDGET_TOKENS = 1000
 
 /** 块被截断时插在中间的一句过渡；用摘要本身的语气，读起来像日记里的一段过渡而不是机器的省略号 */
@@ -218,22 +225,40 @@ fun List<MemoryBlock>.blocksToInject(
 }
 
 /**
- * 这一天要不要从召回里排除：只有当天的**已整理块全部**都完整进了上下文，才算「已经在提示词里」。
+ * 这次请求已经把哪些内容完整放进了上下文。
  *
- * 只进了一部分、或者有块被裁过，那天仍然允许召回——宁可和上下文重复一点，也不能把没进去的内容漏掉。
+ * 两级判断，因为 recall 条目的格式有两代：
+ * - [blocks]：完整注入的块的**名字**。同一个块写下的条目尾部带着它的标记，一条都不用再召回。
+ * - [days]：升级前的老条目没有块标记，只能按天判断——那天所有已整理块都完整进来了才算重复。
+ *
+ * 只进了一部分、或者有块被裁过，一律不算：宁可和上下文重复一点，也不能把没进去的内容漏掉。
  */
-fun List<MemoryBlock>.recallExcludedDates(
+data class RecallExclusion(
+    val blocks: Set<String> = emptySet(),
+    val days: Set<LocalDate> = emptySet(),
+) {
+    /** [entry] 是不是已经整段在系统提示词里了 */
+    fun excludes(entry: RecallEntry): Boolean =
+        entry.block?.let { it in blocks } ?: (entry.date in days)
+}
+
+/** 见 [RecallExclusion] */
+fun List<MemoryBlock>.recallExclusion(
     budgetTokens: Int = BLOCK_INJECT_BUDGET_TOKENS,
-): Set<LocalDate> {
+): RecallExclusion {
     val injected = blocksToInject(budgetTokens)
     val injectedPaths = injected.map { it.block.path }.toSet()
     val truncatedPaths = injected.filter { it.truncated }.map { it.block.path }.toSet()
-    return filter { it.status == MemoryBlock.Status.DIGESTED && it.summary.isNotBlank() }
-        .groupBy { it.date }
-        .filterValues { blocks ->
-            blocks.all { it.path in injectedPaths && it.path !in truncatedPaths }
-        }
-        .keys
+    val digested = filter { it.status == MemoryBlock.Status.DIGESTED && it.summary.isNotBlank() }
+    // 完整进上下文 = 在注入列表里且没被裁过
+    val whole = digested.filter { it.path in injectedPaths && it.path !in truncatedPaths }
+    val wholePaths = whole.map { it.path }.toSet()
+    return RecallExclusion(
+        blocks = whole.map { it.name }.toSet(),
+        days = digested.groupBy { it.date }
+            .filterValues { blocks -> blocks.all { it.path in wholePaths } }
+            .keys,
+    )
 }
 
 /** 截到 [budgetTokens] 左右：头 60% 保时间锚点和起因，尾 40% 保「结束时各自的状态」，中间接一句过渡 */

@@ -532,4 +532,22 @@ class MemoryConsolidationSchedulerTest {
         assertEquals(1, worker.calls.size)
         assertEquals("model unavailable", scheduler.statusOf(memoryId).first().lastRun?.error)
     }
+
+    @Test
+    fun `块被删掉后，待整理的计数跟着归零`() = runTest {
+        val scheduler = scheduler()
+
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 1)
+        runCurrent()
+        assertEquals(1, scheduler.statusOf(memoryId).first().pendingBlocks)
+
+        // 用户手动把块文件删了：下一次查询就找不到待整理的东西
+        worker.pending.remove(chat.id)
+        worker.blocks.remove(chat.id)
+        scheduler.onTurnFinished(chat)
+        runCurrent()
+
+        assertEquals(0, scheduler.statusOf(memoryId).first().pendingBlocks)
+        assertEquals(0, scheduler.statusOf(memoryId).first().pendingTurns)
+    }
 }

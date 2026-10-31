@@ -1569,7 +1569,7 @@
   <string name="memory_dream_notification_text">正在把聊天整理成記憶</string>
   <string name="assistant_page_memory_dream_now">立即做夢</string>
   <string name="assistant_page_memory_dream_retry">重試</string>
-  <string name="assistant_page_memory_dream_pending">待整理的壓縮塊：%1$d 塊（%2$d 輪）</string>
+  <string name="assistant_page_memory_dream_pending">待整理的壓縮塊：%d 塊</string>
   <string name="assistant_page_memory_dream_hint">壓縮後的對話會在背景整理成記憶</string>
   <string name="assistant_page_memory_injection_title">注入上下文</string>
   <string name="assistant_page_memory_injection">%1$d 塊 · %2$s · 約 %3$d token</string>

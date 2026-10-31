@@ -120,8 +120,10 @@ class MemoryBlockTest {
             block("2026-10-29-150000", "digested", at = "15:00", body = body),
         ).mapNotNull { MemoryBlock.parse(it) }
 
-        // 预算只装得下 10-29 的两块：那天完整在上下文里；10-28 没进，不排除
-        assertEquals(setOf(LocalDate.of(2026, 10, 29)), blocks.recallExcludedDates(budgetTokens = 250))
+        // 预算只装得下 10-29 的两块：这两块完整在上下文里；10-28 没进，什么都不排除
+        val exclusion = blocks.recallExclusion(budgetTokens = 250)
+        assertEquals(setOf("2026-10-29-100000", "2026-10-29-150000"), exclusion.blocks)
+        assertEquals(setOf(LocalDate.of(2026, 10, 29)), exclusion.days)
     }
 
     @Test
@@ -129,7 +131,9 @@ class MemoryBlockTest {
         val blocks = listOf(block("2026-10-29-100000", "digested", at = "10:00", body = "段".repeat(2000)))
             .mapNotNull { MemoryBlock.parse(it) }
 
-        assertTrue(blocks.recallExcludedDates(budgetTokens = 100).isEmpty())
+        val exclusion = blocks.recallExclusion(budgetTokens = 100)
+        assertTrue(exclusion.blocks.isEmpty())
+        assertTrue(exclusion.days.isEmpty())
     }
 
     @Test
@@ -174,6 +178,8 @@ class MemoryBlockTest {
         ).mapNotNull { MemoryBlock.parse(it) }
 
         // 那天两块都在上下文里（已整理的进预算，待整理的无条件进），排除召回是对的
-        assertEquals(setOf(LocalDate.of(2026, 10, 29)), blocks.recallExcludedDates(budgetTokens = 100))
+        val exclusion = blocks.recallExclusion(budgetTokens = 100)
+        assertEquals(setOf("2026-10-29-100000"), exclusion.blocks)
+        assertEquals(setOf(LocalDate.of(2026, 10, 29)), exclusion.days)
     }
 }

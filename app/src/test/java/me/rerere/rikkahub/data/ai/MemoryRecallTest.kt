@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,8 +14,8 @@ import java.time.LocalDate
 class MemoryRecallTest {
     private val today: LocalDate = LocalDate.of(2026, 10, 20)
 
-    private fun e(date: String, text: String) =
-        RecallEntry(LocalDate.parse(date), text)
+    private fun e(date: String, text: String, block: String? = null) =
+        RecallEntry(LocalDate.parse(date), text, block)
 
     @Test
     fun `纯词法路径与旧版行为一致`() {
@@ -355,5 +356,46 @@ class MemoryRecallTest {
         )!!
 
         assertEquals(4, stamped.lines().size)
+    }
+
+    @Test
+    fun `带块标记的条目解析出块名，正文不含标记`() {
+        val parsed = MemoryRecall.parse("- (2026-10-20) 她今天不想说话 <!-- b:2026-10-20-143012 -->")
+
+        assertEquals(1, parsed.size)
+        assertEquals("她今天不想说话", parsed.single().text)
+        assertEquals("2026-10-20-143012", parsed.single().block)
+    }
+
+    @Test
+    fun `同一个块写下的条目整块注入后不再召回，别的块照常`() {
+        val exclusion = RecallExclusion(blocks = setOf("B1"))
+        val inBlock = e("2026-10-20", "她今天不想说话", block = "B1")
+        val otherBlock = e("2026-10-20", "她想周末去海边", block = "B2")
+
+        assertTrue(exclusion.excludes(inBlock))
+        assertFalse(exclusion.excludes(otherBlock))
+    }
+
+    @Test
+    fun `老条目没有块名时回退到按天判断`() {
+        val exclusion = RecallExclusion(days = setOf(LocalDate.of(2026, 10, 20)))
+
+        assertTrue(exclusion.excludes(e("2026-10-20", "她今天不想说话")))
+        assertFalse(exclusion.excludes(e("2026-10-19", "她订了周六试驾")))
+    }
+
+    @Test
+    fun `写入时把块名挂在行尾`() {
+        val stamped = MemoryRecall.stamp("她今天不想说话", today, block = "2026-10-20-143012")
+
+        assertEquals("- (2026-10-20) 她今天不想说话 <!-- b:2026-10-20-143012 -->", stamped)
+    }
+
+    @Test
+    fun `判重时块标记不参与比较，同一个块重复写照样折叠`() {
+        val existing = "- (2026-10-20) 她今天不想说话 <!-- b:2026-10-20-100000 -->"
+
+        assertNull(MemoryRecall.stamp("她今天不太想说话", today, existing, block = "2026-10-20-160000"))
     }
 }

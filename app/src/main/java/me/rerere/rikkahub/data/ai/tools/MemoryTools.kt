@@ -66,6 +66,8 @@ const val MEMORY_CHAT_WRITE_HINT =
  *
  * [recallStampDate] 是给 /recall.md 的行首日期盖章用的日期。后台整理按"这一天的日记的日期"传，
  * 不让模型自己写日期。
+ *
+ * [recallBlockName] 是产出这批条目的压缩块名，会挂在每行末尾。主对话不写 recall，所以不传。
  */
 fun buildMemoryTools(
     repository: MemoryRepository,
@@ -74,6 +76,7 @@ fun buildMemoryTools(
     writeHint: String = "",
     allowRecallWrite: Boolean = true,
     recallStampDate: LocalDate = LocalDate.now(),
+    recallBlockName: String? = null,
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
@@ -142,7 +145,7 @@ fun buildMemoryTools(
             recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
             val content = args.string("content")
             val result = guarded(content) {
-                repository.writeFile(assistantId, path, stampRecall(repository, assistantId, path, content, recallStampDate) ?: content, args.string("if_version"))
+                repository.writeFile(assistantId, path, stampRecall(repository, assistantId, path, content, recallStampDate, recallBlockName) ?: content, args.string("if_version"))
             }
             notifyRecallWrite(path, result, onRecallWrite)
             result.toToolOutput(path)
@@ -174,7 +177,7 @@ fun buildMemoryTools(
                     assistantId = assistantId,
                     path = path,
                     oldStr = args.string("old_str"),
-                    newStr = stampRecall(repository, assistantId, path, newStr, recallStampDate) ?: newStr,
+                    newStr = stampRecall(repository, assistantId, path, newStr, recallStampDate, recallBlockName) ?: newStr,
                     ifVersion = args.string("if_version"),
                 )
             }
@@ -207,7 +210,7 @@ fun buildMemoryTools(
             val content = args.string("content")
             if (content.isBlank()) error("content must not be blank")
             val result = guarded(content) {
-                val stamped = stampRecall(repository, assistantId, path, content, recallStampDate)
+                val stamped = stampRecall(repository, assistantId, path, content, recallStampDate, recallBlockName)
                 if (stamped == null) {
                     // 全是已经记过的重复条目：文件一个字不动，但对模型算成功
                     return@guarded MemoryWriteResult.Success(repository.getFile(assistantId, path))
@@ -330,12 +333,13 @@ private suspend fun stampRecall(
     path: String,
     content: String,
     date: LocalDate,
+    block: String?,
 ): String? {
     if (!isRecall(path)) return content
     // 空串是"删掉这一行"的正常写法（str_replace 把 new_str 留空），原样放行
     if (content.isBlank()) return content
     val existing = repository.getFile(assistantId, path)?.content.orEmpty()
-    val stamped = MemoryRecall.stamp(content, date, existing) ?: return null
+    val stamped = MemoryRecall.stamp(content, date, existing, block) ?: return null
     // 只写了个文件头、或者整行都是分隔符时清成了空串：报错让模型在同一轮里重试，
     // 比默默写进一个空行好
     return stamped.ifEmpty {

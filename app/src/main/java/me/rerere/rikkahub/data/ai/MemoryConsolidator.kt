@@ -192,6 +192,7 @@ class MemoryConsolidator(
                     conversations = emptyList(),
                     files = files,
                     stampDate = LocalDate.now(),
+                    blockName = null,
                     fullReview = fullReview,
                     assistantIds = assistantIds,
                     model = model,
@@ -207,6 +208,7 @@ class MemoryConsolidator(
                         conversations = unit.conversations,
                         files = files,
                         stampDate = unit.date,
+                        blockName = unit.blockName,
                         fullReview = fullReview && unit === units.first(),
                         assistantIds = assistantIds,
                         model = model,
@@ -260,6 +262,7 @@ class MemoryConsolidator(
         conversations: List<MemoryConsolidationConversation>,
         files: List<MemoryFile>,
         stampDate: LocalDate,
+        blockName: String?,
         fullReview: Boolean,
         assistantIds: Set<Uuid>,
         model: Model,
@@ -276,6 +279,7 @@ class MemoryConsolidator(
             assistantId = memoryId,
             allowRecallWrite = true,
             recallStampDate = stampDate,
+            recallBlockName = blockName,
         ).filter { fullReview || it.name != MemoryToolNames.DELETE } +
             createMemoryConversationTools(conversationRepo, assistantIds)
         val params = backgroundTextGenerationParams(
@@ -329,8 +333,8 @@ class MemoryConsolidator(
         pending: List<MemoryBlock>,
         assistantIds: Set<Uuid>,
     ): List<DigestUnit> {
-        // date -> conversationId -> (conversation, turns)
-        val byDate = sortedMapOf<LocalDate, MutableMap<String, MutableList<MemoryTurn>>>()
+        // (date, 块名) -> conversationId -> (conversation, turns)
+        val byUnit = mutableMapOf<Pair<LocalDate, String>, MutableMap<String, MutableList<MemoryTurn>>>()
         val conversations = mutableMapOf<String, Conversation>()
         for (block in pending) {
             val conversationId = block.conversationId ?: continue
@@ -346,25 +350,31 @@ class MemoryConsolidator(
             conversations[conversationId] = conversation
             val turns = turnsOf(messagesOf(conversation, block))
             for (turn in turns) {
-                val date = turn.date()
-                byDate.getOrPut(date) { mutableMapOf() }
+                val key = turn.date() to block.name
+                byUnit.getOrPut(key) { mutableMapOf() }
                     .getOrPut(conversationId) { mutableListOf() }
                     .add(turn)
             }
         }
 
         val units = mutableListOf<DigestUnit>()
-        for ((date, perConversation) in byDate) {
+        val ordered = byUnit.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }))
+        for ((key, perConversation) in ordered) {
+            val (date, blockName) = key
             // 每个对话的轮次按上限切片；不同对话之间不混切，免得一次请求里指代混乱
             val slices = perConversation.entries.flatMap { (conversationId, turns) ->
                 turns.chunked(MAX_TURNS_PER_UNIT).map { chunk -> conversationId to chunk }
             }
-            // 同一天的不同对话尽量并进同一个单元，总量凑够上限再开下一个
+            // 同一天同一块的不同对话尽量并进同一个单元，总量凑够上限再开下一个
             var current = mutableListOf<Pair<String, List<MemoryTurn>>>()
             var count = 0
             fun flush() {
                 if (current.isEmpty()) return
-                units += DigestUnit(date, current.map { (id, turns) -> inputOf(conversations.getValue(id), turns) })
+                units += DigestUnit(
+                    date,
+                    blockName,
+                    current.map { (id, turns) -> inputOf(conversations.getValue(id), turns) },
+                )
                 current = mutableListOf()
                 count = 0
             }
@@ -417,9 +427,15 @@ class MemoryConsolidator(
     }
 }
 
-/** 一次整理的输入单元：同一天、同一批对话 */
+/**
+ * 一次整理的输入单元：同一个块、同一天、同一批对话。
+ *
+ * 单元只装一个块：块名要盖在它写下的每条 recall 条目上，混进第二个块就分不清哪条是谁写的了。
+ * 代价是一天压了三次就发三次请求；好处是「哪段内容进了上下文」可以精确到块。
+ */
 private class DigestUnit(
     val date: LocalDate,
+    val blockName: String,
     val conversations: List<MemoryConsolidationConversation>,
 )
 

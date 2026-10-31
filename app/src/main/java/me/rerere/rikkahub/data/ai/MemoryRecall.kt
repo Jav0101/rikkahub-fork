@@ -35,6 +35,14 @@ private const val RECALL_MIN_COSINE_VECTOR_ONLY = 0.62
 data class RecallEntry(
     val date: LocalDate,
     val text: String,
+    /**
+     * 写这条的压缩块名，来自行尾的 `<!-- b:块名 -->`。
+     *
+     * 有它就能精确判断"这段内容是不是已经整段在系统提示词里"：同一个块写入时块名相同，
+     * 注入时按块判断，不用再拿日期去猜。升级前的老条目没有标记，[block] 为 null，
+     * 回退到按天判断。
+     */
+    val block: String? = null,
 )
 
 /**
@@ -47,8 +55,15 @@ data class RecallEntry(
 object MemoryRecall {
     private val lineRegex = Regex("""^\s*[-*]?\s*\((\d{4}-\d{2}-\d{2})\)\s*(.+)$""")
 
+    // 行尾的块标记：`<!-- b:2026-10-30-143012 -->`。用 HTML 注释是因为它天然表示内部元信息，
+    // 万一哪天过 Markdown 渲染也不会显示出来
+    private val blockTagRegex = Regex("""\s*<!--\s*b:(\S+)\s*-->\s*$""")
+
+    /** 一行解析出来的东西：日期、正文（不含块标记）、写它的块名 */
+    private data class ParsedEntry(val date: LocalDate, val text: String, val block: String?)
+
     fun parse(content: String): List<RecallEntry> = content.lineSequence().mapNotNull { line ->
-        parseLine(line)?.let { (date, text) -> RecallEntry(date, text) }
+        parseLine(line)?.let { RecallEntry(it.date, it.text, it.block) }
     }.toList()
 
     /**
@@ -68,17 +83,17 @@ object MemoryRecall {
         val byDay = HashMap<LocalDate, MutableList<String>>()
         val kept = content.lines().filter { line ->
             val parsed = parseLine(line) ?: return@filter false
-            if (parsed.first.isBefore(earliest)) return@filter false
-            val sameDay = byDay.getOrPut(parsed.first) { mutableListOf() }
-            if (sameDay.any { similar(it, parsed.second) }) return@filter false
-            sameDay += parsed.second
+            if (parsed.date.isBefore(earliest)) return@filter false
+            val sameDay = byDay.getOrPut(parsed.date) { mutableListOf() }
+            if (sameDay.any { similar(it, parsed.text) }) return@filter false
+            sameDay += parsed.text
             true
         }
         val overflow = kept.count { parseLine(it) != null } - RECALL_MAX_ENTRIES
         val drop = if (overflow > 0) {
             kept.withIndex()
                 .filter { parseLine(it.value) != null }
-                .sortedBy { parseLine(it.value)!!.first }
+                .sortedBy { parseLine(it.value)!!.date }
                 .take(overflow)
                 .map { it.index }
                 .toSet()
@@ -119,11 +134,15 @@ object MemoryRecall {
      *
      * 返回 null 表示「有正文，但全部和已有的重复」——调用方应当跳过这次写入，而不是报错。
      * 返回空串表示「本来就没有正文」（只写了文件头），调用方应当拒绝。
+     *
+     * [block] 是写这批条目的压缩块名，会以 `<!-- b:块名 -->` 挂在每行末尾。有它之后，
+     * 「这段内容是不是已经整段在系统提示词里」就能精确到块，不用再拿日期去猜。
      */
     fun stamp(
         content: String,
         today: LocalDate = LocalDate.now(),
         existing: String = "",
+        block: String? = null,
     ): String? {
         // 只有整段带着 frontmatter 定界符时才按文件头处理。否则一条以 "description: " 开头的
         // 正文会被误当成文件头丢掉——宁可留下垃圾行（还能手动删），也不能悄悄吃掉一条记忆
@@ -140,8 +159,8 @@ object MemoryRecall {
         // 只跟同一天的比：隔几天又说同样的话是真实的重复提及，检索时靠 repeat 加权体现，不能删
         val already = existing.lineSequence()
             .mapNotNull { parseLine(it) }
-            .filter { it.first == today }
-            .map { it.second }
+            .filter { it.date == today }
+            .map { it.text }
             .toList()
         val kept = mutableListOf<String>()
         for (line in drafted) {
@@ -151,7 +170,8 @@ object MemoryRecall {
             kept += line
         }
         if (kept.isEmpty()) return null
-        return kept.joinToString("\n") { "- ($today) $it" }
+        val tag = block?.let { " <!-- b:$it -->" }.orEmpty()
+        return kept.joinToString("\n") { "- ($today) $it$tag" }
     }
 
     // 剥到不再变化为止：纯 "---" 会一步步秃成空串，正好当分隔行丢掉
@@ -210,8 +230,8 @@ object MemoryRecall {
     /**
      * 用 [query]（她最新的发言）给条目打分。
      *
-     * 只召回 [RECALL_KEEP_DAYS] 天内的条目，并跳过 [excludedDates]（锚点块覆盖的那几天）：
-     * 那几天的内容整段在系统提示词里，再召回一遍是重复。更旧的已经滚出窗口。
+     * 只召回 [RECALL_KEEP_DAYS] 天内的条目，并跳过 [exclusion] 判定已经整段在系统提示词里的那些：
+     * 再召回一遍是重复。更旧的已经滚出窗口。
      *
      * 两路检索，RRF 融合（只吃名次不吃分数，单路挂掉自动退化为另一路；词法单路时与纯词法排序逐位一致）：
      * - 词法路：命中的实词钩子权重和 ≥ [RECALL_MIN_HOOKS] 才进排名，按命中权重和 × 新鲜度 × 重复度排序。
@@ -225,12 +245,12 @@ object MemoryRecall {
         query: String,
         today: LocalDate,
         cosines: DoubleArray? = null,
-        excludedDates: Set<LocalDate> = emptySet(),
+        exclusion: RecallExclusion = RecallExclusion(),
     ): List<RecallEntry> {
         if (entries.isEmpty() || query.isBlank()) return emptyList()
         val oldest = today.minusDays(RECALL_KEEP_DAYS)
-        // 排除的只有「已经完整进了提示词的那几天」：只进了一部分、或有块被裁过，那天照常召回
-        val windowed = entries.filter { !it.date.isBefore(oldest) && it.date !in excludedDates }
+        // 已经在上下文里的整段内容不再召回：带了块名的按块判断，老条目按天判断
+        val windowed = entries.filter { !it.date.isBefore(oldest) && !exclusion.excludes(it) }
         if (windowed.isEmpty()) return emptyList()
 
         // 只用实词钩子打分：单字和含停用字的 gram 不足以证明相关
@@ -321,7 +341,7 @@ object MemoryRecall {
         // 向量没就绪时返回 null，整轮退回词法检索——首开预嵌完成前不阻塞、不报错
         val cosines = vector?.cosines(memoryId, truncated, entries.map { it.text })
         val blocks = repository.getFiles(memoryId).mapNotNull { MemoryBlock.parse(it) }
-        return search(entries, truncated, LocalDate.now(), cosines, blocks.recallExcludedDates())
+        return search(entries, truncated, LocalDate.now(), cosines, blocks.recallExclusion())
     }
 
     /** 做梦整理结束后调用：把窗口外、超上限的条目裁掉 */
@@ -331,12 +351,14 @@ object MemoryRecall {
         repository.writeFile(memoryId, RECALL_PATH, trimmed)
     }
 
-    private fun parseLine(line: String): Pair<LocalDate, String>? {
+    private fun parseLine(line: String): ParsedEntry? {
         val match = lineRegex.find(line) ?: return null
         val date = runCatching { LocalDate.parse(match.groupValues[1]) }.getOrNull() ?: return null
-        val text = match.groupValues[2].trim()
+        var text = match.groupValues[2].trim()
+        val tag = blockTagRegex.find(text)
+        if (tag != null) text = text.removeRange(tag.range).trim()
         if (text.isEmpty()) return null
-        return date to text
+        return ParsedEntry(date, text, tag?.groupValues?.get(1))
     }
 
     // 实词钩子权重 1.0；单字和含停用字的 gram 噪声大，降到 0.25

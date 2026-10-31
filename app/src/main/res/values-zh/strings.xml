@@ -1576,7 +1576,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="memory_dream_notification_text">正在把聊天整理成记忆</string>
   <string name="assistant_page_memory_dream_now">立即做梦</string>
   <string name="assistant_page_memory_dream_retry">重试</string>
-  <string name="assistant_page_memory_dream_pending">待整理的压缩块：%1$d 块（%2$d 轮）</string>
+  <string name="assistant_page_memory_dream_pending">待整理的压缩块：%d 块</string>
   <string name="assistant_page_memory_dream_hint">压缩后的对话会在后台整理成记忆</string>
   <string name="assistant_page_memory_injection_title">注入上下文</string>
   <string name="assistant_page_memory_injection">%1$d 块 · %2$s · 约 %3$d token</string>
