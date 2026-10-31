@@ -51,6 +51,9 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "ChatRequestFactory"
 
+// 主动消息的输出上限：不指望它长，但得给关不掉思考的中转站留出思考 token 的位置
+private const val PROACTIVE_MAX_TOKENS = 800
+
 /**
  * 一轮对话的请求上下文，按会话固定的配置解析一次。
  *
@@ -202,6 +205,35 @@ class ChatRequestFactory(
         val summary = result.message.compressionSummaryOrNull()
             ?: error(context.getString(R.string.chat_page_compress_tool_call_response))
         return summary.ifBlank { error("Failed to generate compressed summary") }
+    }
+
+    /**
+     * 主动消息：和正常对话共用同一套 system + 历史，只在末尾多一条指令。
+     * 前缀逐字节相同才能命中提示词缓存，所以这里除了最后那条 user 之外什么都不要改。
+     */
+    suspend fun generateProactiveMessage(
+        turn: ChatTurnContext,
+        messages: List<UIMessage>,
+        instruction: String,
+    ): UIMessage {
+        val (requestMessages, params) = buildStep(turn, messages)
+        return withRetry(
+            policy = turn.settings.retryPolicy(),
+            onRetry = { Log.w(TAG, "Proactive request failed, retrying in ${it.delay}", it.cause) },
+        ) {
+            usageRecorder.wrap(
+                providerManager.getProviderByType(turn.providerSetting),
+                UsageTag(UsageSource.PROACTIVE, turn.assistant.id, turn.conversationId),
+            ).generateText(
+                providerSetting = turn.providerSetting,
+                messages = requestMessages + UIMessage.user(instruction),
+                // 有的中转站关不掉思考，800 给思考和正文留出余量；助手自己配得更小就听助手的。
+                // max_tokens 不属于请求前缀，改了不影响缓存
+                params = params.copy(
+                    maxTokens = minOf(params.maxTokens ?: PROACTIVE_MAX_TOKENS, PROACTIVE_MAX_TOKENS),
+                ),
+            ).message
+        }
     }
 
     /** 一步请求实际发出的消息和参数；正常对话和压缩共用，二者的请求前缀必须一致才能命中提示词缓存 */

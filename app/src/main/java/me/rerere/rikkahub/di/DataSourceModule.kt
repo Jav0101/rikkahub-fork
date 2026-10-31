@@ -17,6 +17,7 @@ import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.data.ai.AIRequestInterceptor
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.ai.ProactiveMessageScheduler
 import me.rerere.rikkahub.data.ai.MemoryConsolidator
 import me.rerere.rikkahub.data.ai.RequestLoggingInterceptor
 import me.rerere.rikkahub.data.ai.TranslationHandler
@@ -156,6 +157,15 @@ val dataSourceModule = module {
             worker = get<MemoryConsolidator>(),
             keepAlive = memoryDreamKeepAlive(get<Context>()),
             isAppVisible = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
+        )
+    }
+
+    single {
+        ProactiveMessageScheduler(
+            context = get(),
+            scope = get<AppScope>(),
+            settingsStore = get(),
+            chatService = get(),
         )
     }
 

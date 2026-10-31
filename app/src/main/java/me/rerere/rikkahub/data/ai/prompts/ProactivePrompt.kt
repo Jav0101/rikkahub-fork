@@ -1,0 +1,82 @@
+package me.rerere.rikkahub.data.ai.prompts
+
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import me.rerere.ai.ui.UIMessage
+import me.rerere.rikkahub.data.ai.transformers.transformThinkTags
+import kotlin.time.Clock
+
+private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+
+/**
+ * 主动消息的指令。装配方式和压缩完全一样：system 和历史与正常对话逐字节相同，
+ * 所有会变的东西（当前时间、隔了多久）都塞在这最后一条 user 里。
+ *
+ * 刻意写得很短：不少模型会照着用户输入的篇幅决定自己说多长，指令写得越长，
+ * 它越倾向于回一大段。这里只给最少的上下文和三条硬规则。
+ */
+internal fun buildProactiveInstruction(
+    now: ZonedDateTime,
+    minutesSinceUserMessage: Long?,
+    minutesSinceAssistantMessage: Long?,
+): String = buildString {
+    append("[自动触发] 现在 ")
+    append(now.format(CLOCK_FORMAT))
+    append("（")
+    append(weekdayName(now.dayOfWeek.value))
+    appendLine("）。")
+    // 两个时间分开给：混成"距最后一条消息"的话，最后一条常常是模型自己刚回的那句，
+    // 它会误以为对方刚说完话，于是选择不开口
+    if (minutesSinceUserMessage != null) {
+        append("距对方最后一条消息 ")
+        append(durationText(minutesSinceUserMessage))
+        appendLine("。")
+    }
+    if (minutesSinceAssistantMessage != null) {
+        append("距你最后一次发言 ")
+        append(durationText(minutesSinceAssistantMessage))
+        appendLine("。")
+    }
+    appendLine()
+    appendLine("你可以开口，也可以不开口。")
+    appendLine("- 想说什么就直接说，一到两句，不要铺垫")
+    appendLine("- 不要提这条消息是自动发的，不要复述上面的时间")
+    appendLine("- 没话说就只回 [PASS]")
+    appendLine()
+    append("不要调用任何工具。")
+}
+
+/**
+ * 从模型回复里取主动消息的正文。
+ *
+ * 返回 null 的三种情况都一样处理：发起了工具调用、只有思考没有正文、明确回了 [PASS]。
+ * 空回复也当 PASS——否则会走进重试逻辑，白花一次请求。
+ */
+internal fun UIMessage.proactiveReplyOrNull(): String? {
+    // 指令里写了不要调工具，真调了就整条丢掉，不执行也不落库
+    if (getTools().isNotEmpty()) return null
+    val text = listOf(this)
+        .transformThinkTags(now = Clock.System.now(), generationFinished = true)
+        .single()
+        .toText()
+        .trim()
+    if (text.isEmpty()) return null
+    if (text.startsWith("[PASS]", ignoreCase = true)) return null
+    return text
+}
+
+private fun durationText(minutes: Long): String = when {
+    minutes < 1 -> "不到 1 分钟"
+    minutes < 60 -> "$minutes 分钟"
+    else -> "${minutes / 60} 小时 ${minutes % 60} 分".replace(" 0 分", "")
+}
+
+private fun weekdayName(dayOfWeek: Int): String = when (dayOfWeek) {
+    1 -> "周一"
+    2 -> "周二"
+    3 -> "周三"
+    4 -> "周四"
+    5 -> "周五"
+    6 -> "周六"
+    else -> "周日"
+}

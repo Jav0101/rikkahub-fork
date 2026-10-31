@@ -1,8 +1,10 @@
 package me.rerere.rikkahub.service
 
 import android.app.Application
+import android.app.PendingIntent
 import android.util.Log
 import androidx.annotation.StringRes
+import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -39,7 +41,9 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.PROACTIVE_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.conversationIntent
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
@@ -48,6 +52,8 @@ import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
+import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
+import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -80,6 +86,7 @@ import me.rerere.rikkahub.data.model.withoutConversationFields
 import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
+import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.web.BadRequestException
@@ -90,6 +97,11 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import kotlin.uuid.Uuid
+import java.time.ZonedDateTime
+import kotlin.time.Clock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import me.rerere.rikkahub.utils.sendNotification
 
 private const val TAG = "ChatService"
 
@@ -915,6 +927,126 @@ class ChatService(
 
     /** 检查点里的那一行：只说「更早的在哪一块」，摘要正文留在块文件里 */
     private fun compressedPlaceholder(blockName: String) = "[此处之前的对话已压缩｜块 $blockName]"
+
+    // ---- 主动消息 ----
+
+    /**
+     * 到点问一次模型要不要主动开口。
+     *
+     * 只有一种结果会落库：模型给了正文，而且对话在这期间没变过。PASS、只有思考、想调工具、
+     * 正在生成、正在整理记忆，一律直接放弃，什么都不留。
+     */
+    suspend fun proactiveTick(assistantId: Uuid): Boolean {
+        val settings = settingsStore.awaitLoaded()
+        val assistant = settings.assistants.find { it.id == assistantId } ?: return false
+        if (!assistant.enableProactiveMessage) return false
+        // 整理会重写记忆文件，这时候发请求读到的是半旧半新的上下文
+        if (memoryConsolidationScheduler.isRunning(assistant.memoryId)) return false
+
+        val conversationId = findProactiveTarget(assistantId) ?: return false
+        return try {
+            withLoadedSession(conversationId, createIfMissing = false) { session ->
+                ensureInitialized(session)
+                val conversation = session.state.value
+                if (conversation.messageNodes.isEmpty()) return@withLoadedSession false
+                if (session.isGenerating) return@withLoadedSession false
+                if (conversation.isAwaitingToolApproval) return@withLoadedSession false
+                if (session.messageQueue.state.value.messages.isNotEmpty()) return@withLoadedSession false
+
+                // 必须和正常对话同一个 turn：system、记忆、工具、recall 全都要一样，
+                // 否则前缀对不上，缓存白瞎
+                val turn = requestFactory.createContext(settings, conversation)
+                val timeZone = TimeZone.currentSystemDefault()
+                val now = Clock.System.now()
+                val lastUser = conversation.messageNodes
+                    .lastOrNull { it.currentMessage.role == MessageRole.USER }?.currentMessage
+                val lastSpeaker = conversation.messageNodes
+                    .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }?.currentMessage
+                val instruction = buildProactiveInstruction(
+                    now = ZonedDateTime.now(),
+                    minutesSinceUserMessage = lastUser
+                        ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
+                    minutesSinceAssistantMessage = lastSpeaker
+                        ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
+                )
+
+                val reply = requestFactory.generateProactiveMessage(
+                    turn = turn,
+                    messages = conversation.currentMessages,
+                    instruction = instruction,
+                )
+                val text = reply.proactiveReplyOrNull() ?: return@withLoadedSession false
+
+                // 生成期间用户可能发了消息：最后一条不是原来那条就丢掉，别插到别人后面
+                val lastNodeId = conversation.messageNodes.lastOrNull()?.id
+                val updated = session.tryUpdate { latest ->
+                    if (latest.messageNodes.lastOrNull()?.id != lastNodeId || session.isGenerating) {
+                        null
+                    } else {
+                        latest.copy(
+                            messageNodes = latest.messageNodes + UIMessage(
+                                role = MessageRole.ASSISTANT,
+                                parts = listOf(UIMessagePart.Text(text)),
+                                isProactive = true,
+                            ).toMessageNode(),
+                            // 会话列表按 updateAt 排序，不刷新的话这条消息不会把它顶上去
+                            updateAt = java.time.Instant.now(),
+                        )
+                    }
+                } ?: return@withLoadedSession false
+                session.flush()
+
+                notifyProactiveMessage(
+                    conversationId = updated.id,
+                    title = assistant.name.ifBlank {
+                        context.getString(R.string.assistant_page_default_assistant)
+                    },
+                    text = text,
+                )
+                true
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "proactiveTick failed", e)
+            false
+        }
+    }
+
+    /** 目标对话：这个助手下最后一条非主动消息最新的那个。三天没说过话的不发 */
+    private suspend fun findProactiveTarget(assistantId: Uuid): Uuid? {
+        val now = Clock.System.now()
+        val timeZone = TimeZone.currentSystemDefault()
+        return conversationRepo.getRecentConversations(assistantId, limit = 3)
+            .firstOrNull { conversation ->
+                val last = conversation.messageNodes
+                    .lastOrNull { !it.currentMessage.isProactive }?.currentMessage
+                    ?: return@firstOrNull false
+                (now - last.createdAt.toInstant(timeZone)).inWholeDays < 3
+            }?.id
+    }
+
+    /** 只在应用不在前台时弹通知：正盯着这个对话的话，消息本身已经出现在界面上了 */
+    private fun notifyProactiveMessage(conversationId: Uuid, title: String, text: String) {
+        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            conversationId.hashCode(),
+            conversationIntent(context, conversationId.toString()),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        context.sendNotification(
+            channelId = PROACTIVE_NOTIFICATION_CHANNEL_ID,
+            notificationId = conversationId.hashCode(),
+        ) {
+            this.title = title
+            content = text
+            autoCancel = true
+            useDefaults = true
+            category = NotificationCompat.CATEGORY_MESSAGE
+            contentIntent = pendingIntent
+        }
+    }
 
     // ---- 聊天页配置 ----
 

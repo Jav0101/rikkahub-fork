@@ -100,17 +100,21 @@ fun ColumnScope.ChatMessageActionButtons(
             onClick = { context.copyMessageToClipboard(message) },
         )
 
-        ChatMessageActionButton(
-            icon = HugeIcons.Refresh03,
-            contentDescription = stringResource(R.string.regenerate),
-            onClick = {
-                if (message.role == MessageRole.USER) {
-                    showRegenerateConfirm = true
-                } else {
-                    onRegenerate()
-                }
-            },
-        )
+        // 主动消息没有可以"重新生成"的提问：它前面没有对应的用户输入，重新生成会退化成
+        // 接着自己上一条往下续写，语义是错的
+        if (!message.isProactive) {
+            ChatMessageActionButton(
+                icon = HugeIcons.Refresh03,
+                contentDescription = stringResource(R.string.regenerate),
+                onClick = {
+                    if (message.role == MessageRole.USER) {
+                        showRegenerateConfirm = true
+                    } else {
+                        onRegenerate()
+                    }
+                },
+            )
+        }
 
         if (message.role == MessageRole.ASSISTANT) {
             val tts = LocalTTSState.current

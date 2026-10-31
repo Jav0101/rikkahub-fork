@@ -53,6 +53,12 @@ data class Assistant(
     val enableTimeReminder: Boolean = false, // 时间间隔提醒注入
     val timeReminderIntervalMinutes: Int = 60, // 时间提醒间隔（分钟，至少 1 分钟）
     val allowConversationSystemPrompt: Boolean = false, // 允许对话单独重写 system prompt
+    // ---- 主动消息 ----
+    val enableProactiveMessage: Boolean = false, // 每隔一段时间让模型自己决定要不要开口
+    val proactiveIntervalMinutes: Int = 15, // 触发间隔下限（分钟）
+    val proactiveIntervalMaxMinutes: Int = 30, // 触发间隔上限（分钟），每次触发后在区间里随机
+    val proactiveDndStart: String = "23:00", // 免打扰开始，HH:mm
+    val proactiveDndEnd: String = "08:00", // 免打扰结束，HH:mm
 )
 
 @Serializable

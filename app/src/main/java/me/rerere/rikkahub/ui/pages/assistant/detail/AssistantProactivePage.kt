@@ -1,0 +1,272 @@
+package me.rerere.rikkahub.ui.pages.assistant.detail
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalTime
+import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.dndWindow
+import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.switchItem
+import me.rerere.rikkahub.ui.theme.CustomColors
+import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
+
+@Composable
+fun AssistantProactivePage(id: String) {
+    val vm: AssistantDetailVM = koinViewModel(
+        parameters = {
+            parametersOf(id)
+        }
+    )
+    val assistant by vm.assistant.collectAsStateWithLifecycle()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    Scaffold(
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.proactive_title)) },
+                navigationIcon = { BackButton() },
+                scrollBehavior = scrollBehavior,
+                colors = CustomColors.topBarColors,
+            )
+        },
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = CustomColors.topBarColors.containerColor,
+    ) { innerPadding ->
+        ProactiveContent(
+            innerPadding = innerPadding,
+            assistant = assistant,
+            onUpdate = { vm.update(it) },
+        )
+    }
+}
+
+@Composable
+private fun ProactiveContent(
+    innerPadding: PaddingValues,
+    assistant: Assistant,
+    onUpdate: (Assistant) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .padding(innerPadding)
+            .padding(bottom = 16.dp)
+            .imePadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.proactive_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        CardGroup {
+            switchItem(
+                checked = assistant.enableProactiveMessage,
+                onCheckedChange = { onUpdate(assistant.copy(enableProactiveMessage = it)) },
+                supportingContent = { Text(stringResource(R.string.proactive_enable_desc)) },
+                headlineContent = { Text(stringResource(R.string.proactive_enable)) },
+            )
+        }
+
+        if (assistant.enableProactiveMessage) {
+            IntervalCard(assistant = assistant, onUpdate = onUpdate)
+            DndCard(assistant = assistant, onUpdate = onUpdate)
+        }
+    }
+}
+
+@Composable
+private fun IntervalCard(assistant: Assistant, onUpdate: (Assistant) -> Unit) {
+    // 输入框自己维护文本，避免"清空重输"时被判成非法值又填回去
+    var minText by rememberSaveable(assistant.id) {
+        mutableStateOf(assistant.proactiveIntervalMinutes.toString())
+    }
+    var maxText by rememberSaveable(assistant.id) {
+        mutableStateOf(assistant.proactiveIntervalMaxMinutes.toString())
+    }
+    val minValue = minText.toIntOrNull()
+    val maxValue = maxText.toIntOrNull()
+    // 只拦两种会让人以为开了却什么都不发生的情况：非正数、下限大于上限
+    val invalid = minValue == null || maxValue == null || minValue <= 0 || maxValue < minValue
+
+    CardGroup {
+        formItem(
+            headlineContent = { Text(stringResource(R.string.proactive_interval)) },
+            supportingContent = {
+                Text(
+                    text = if (invalid) {
+                        stringResource(R.string.proactive_interval_invalid)
+                    } else {
+                        stringResource(R.string.proactive_interval_desc)
+                    },
+                    color = if (invalid) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IntervalField(
+                    value = minText,
+                    onValueChange = {
+                        minText = it
+                        it.toIntOrNull()?.takeIf { value -> value > 0 }?.let { value ->
+                            onUpdate(assistant.copy(proactiveIntervalMinutes = value))
+                        }
+                    },
+                )
+                Text("~")
+                IntervalField(
+                    value = maxText,
+                    onValueChange = {
+                        maxText = it
+                        it.toIntOrNull()?.takeIf { value -> value > 0 }?.let { value ->
+                            onUpdate(assistant.copy(proactiveIntervalMaxMinutes = value))
+                        }
+                    },
+                )
+                Text(
+                    text = stringResource(R.string.proactive_unit_minutes),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntervalField(value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { raw -> onValueChange(raw.filter { it.isDigit() }.take(5)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.width(96.dp),
+    )
+}
+
+@Composable
+private fun DndCard(assistant: Assistant, onUpdate: (Assistant) -> Unit) {
+    var editingStart by remember { mutableStateOf<Boolean?>(null) }
+    val window = assistant.dndWindow()
+    val start = window?.first ?: LocalTime.of(23, 0)
+    val end = window?.second ?: LocalTime.of(8, 0)
+
+    CardGroup {
+        item(
+            onClick = { editingStart = true },
+            headlineContent = { Text(stringResource(R.string.proactive_dnd_start)) },
+            trailingContent = {
+                Text(
+                    text = formatTime(start),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            },
+        )
+        item(
+            onClick = { editingStart = false },
+            headlineContent = { Text(stringResource(R.string.proactive_dnd_end)) },
+            supportingContent = { Text(stringResource(R.string.proactive_dnd_desc)) },
+            trailingContent = {
+                Text(
+                    text = formatTime(end),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            },
+        )
+    }
+
+    editingStart?.let { isStart ->
+        DndTimeDialog(
+            initial = if (isStart) start else end,
+            onDismiss = { editingStart = null },
+            onConfirm = { picked ->
+                onUpdate(
+                    if (isStart) {
+                        assistant.copy(proactiveDndStart = formatTime(picked))
+                    } else {
+                        assistant.copy(proactiveDndEnd = formatTime(picked))
+                    }
+                )
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DndTimeDialog(initial: LocalTime, onDismiss: () -> Unit, onConfirm: (LocalTime) -> Unit) {
+    val state = rememberTimePickerState(
+        initialHour = initial.hour,
+        initialMinute = initial.minute,
+        is24Hour = true,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(LocalTime.of(state.hour, state.minute))
+                    onDismiss()
+                }
+            ) {
+                Text(stringResource(R.string.confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+        text = { TimePicker(state = state) },
+    )
+}
+
+private fun formatTime(time: LocalTime): String =
+    "%02d:%02d".format(time.hour, time.minute)

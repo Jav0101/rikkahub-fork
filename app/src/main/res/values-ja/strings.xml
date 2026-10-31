@@ -1569,6 +1569,7 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="assistant_page_memory_dream_removed">%sを削除しました</string>
   <string name="memory_file_page_title">タイトル</string>
   <string name="memory_file_page_edit_warning">記憶はできるだけ手動で編集しないでください。代わりに、チャットでAIに覚えてもらうか、変更してもらうよう頼んでください。</string>
+  <string name="memory_file_page_block_marker_hint">行末の &lt;!-- b:… --&gt; は内部インデックスです。削除しても記憶は失われませんが、重複排除の精度が下がります。</string>
   <string name="setting_provider_page_context_length">コンテキスト長</string>
   <string name="setting_provider_page_context_length_custom">カスタム</string>
   <string name="setting_media_page_asset_storage">アセットストレージ</string>
@@ -1783,4 +1784,18 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="setting_model_page_memory_model">記憶整理モデル</string>
   <string name="setting_model_page_memory_model_desc">バックグラウンドで会話を長期記憶に整理するために使用されるモデル。未設定の場合は高速モデルを使用します</string>
   <string name="setting_model_page_memory_model_follow_fast">高速モデルと同じ</string>
+  <string name="proactive_title">自発メッセージ</string>
+  <string name="proactive_desc">一定間隔でモデルに「何か言うか」を尋ねます。[PASS] と返したら何も残しません。</string>
+  <string name="proactive_enable">有効にする</string>
+  <string name="proactive_enable_desc">オフにすると自発メッセージは送られません</string>
+  <string name="proactive_interval">実行間隔</string>
+  <string name="proactive_interval_desc">N〜M 分ごとに実行し、間隔は毎回ランダムに選ばれます</string>
+  <string name="proactive_interval_invalid">下限は 1 以上、上限以下にしてください</string>
+  <string name="proactive_unit_minutes">分</string>
+  <string name="proactive_dnd_start">通知オフ開始</string>
+  <string name="proactive_dnd_end">通知オフ終了</string>
+  <string name="proactive_dnd_desc">終了時刻の直後には送らず、さらに一間隔待ちます</string>
+  <string name="proactive_notification_channel">自発メッセージ</string>
+  <string name="stats_page_source_proactive">自発</string>
+  <string name="assistant_detail_proactive_desc">ときどき自分から話しかけさせます</string>
 </resources>

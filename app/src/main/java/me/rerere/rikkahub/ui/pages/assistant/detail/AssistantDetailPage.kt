@@ -158,6 +158,12 @@ fun AssistantDetailPage(id: String) {
                         headlineContent = { Text(stringResource(R.string.assistant_page_tab_memory)) },
                     )
                     item(
+                        onClick = { navController.navigate(Screen.AssistantProactive(id)) },
+                        leadingContent = { CardGroupIcon(HugeIcons.Message02, containerColor = containerColor, contentColor = contentColor) },
+                        supportingContent = { Text(stringResource(R.string.assistant_detail_proactive_desc)) },
+                        headlineContent = { Text(stringResource(R.string.proactive_title)) },
+                    )
+                    item(
                         onClick = { navController.navigate(Screen.AssistantMcp(id)) },
                         leadingContent = { CardGroupIcon(HugeIcons.McpServer, containerColor = containerColor, contentColor = contentColor) },
                         supportingContent = { Text(stringResource(R.string.assistant_detail_mcp_desc)) },

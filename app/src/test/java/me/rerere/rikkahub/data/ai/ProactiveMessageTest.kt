@@ -1,0 +1,207 @@
+package me.rerere.rikkahub.data.ai
+
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import me.rerere.ai.core.MessageRole
+import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
+import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
+import me.rerere.rikkahub.data.model.Assistant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProactiveMessageTest {
+
+    private fun reply(vararg parts: UIMessagePart) = UIMessage(
+        role = MessageRole.ASSISTANT,
+        parts = parts.toList(),
+    )
+
+    // ---- 回复判定 ----
+
+    @Test
+    fun `pass reply is dropped`() {
+        assertNull(reply(UIMessagePart.Text("[PASS]")).proactiveReplyOrNull())
+    }
+
+    @Test
+    fun `pass is case insensitive and may carry a reason`() {
+        assertNull(reply(UIMessagePart.Text("[pass]")).proactiveReplyOrNull())
+        assertNull(reply(UIMessagePart.Text("[PASS]（没什么好说的）")).proactiveReplyOrNull())
+        assertNull(reply(UIMessagePart.Text("  [PASS]  ")).proactiveReplyOrNull())
+    }
+
+    @Test
+    fun `blank reply is dropped instead of retried`() {
+        assertNull(reply(UIMessagePart.Text("   \n ")).proactiveReplyOrNull())
+    }
+
+    @Test
+    fun `thinking only reply is dropped`() {
+        assertNull(reply(UIMessagePart.Text("<think>她好像不在，算了</think>")).proactiveReplyOrNull())
+    }
+
+    @Test
+    fun `plain text is the message`() {
+        assertEquals("在做什么呢", reply(UIMessagePart.Text("  在做什么呢 ")).proactiveReplyOrNull())
+    }
+
+    @Test
+    fun `think tags are stripped and the rest kept`() {
+        assertEquals(
+            "刚看到楼下在放烟花",
+            reply(UIMessagePart.Text("<think>随便说点什么</think>\n刚看到楼下在放烟花"))
+                .proactiveReplyOrNull(),
+        )
+    }
+
+    @Test
+    fun `reply with a tool call is dropped even if it has text`() {
+        assertNull(
+            reply(
+                UIMessagePart.Text("我先看看"),
+                UIMessagePart.Tool(toolCallId = "call_1", toolName = "workspace_shell", input = "{}"),
+            ).proactiveReplyOrNull()
+        )
+    }
+
+    // ---- 间隔 ----
+
+    @Test
+    fun `fixed interval always returns the same value`() {
+        val schedule = ProactiveSchedule(minMinutes = 7, maxMinutes = 7)
+        repeat(20) { assertEquals(7L, schedule.nextDelayMinutes()) }
+    }
+
+    @Test
+    fun `random interval stays inside the range`() {
+        val schedule = ProactiveSchedule(minMinutes = 15, maxMinutes = 30)
+        repeat(200) {
+            val delay = schedule.nextDelayMinutes()
+            assertTrue("$delay out of range", delay in 15L..30L)
+        }
+    }
+
+    @Test
+    fun `invalid interval is clamped instead of never firing`() {
+        assertEquals(1L, ProactiveSchedule(minMinutes = 0, maxMinutes = 0).nextDelayMinutes())
+        assertEquals(5L, ProactiveSchedule(minMinutes = 5, maxMinutes = 1).nextDelayMinutes())
+        val delay = ProactiveSchedule(minMinutes = -3, maxMinutes = 10).nextDelayMinutes()
+        assertTrue("$delay out of range", delay in 1L..10L)
+    }
+
+    // ---- 免打扰 ----
+
+    @Test
+    fun `dnd across midnight`() {
+        val start = LocalTime.of(23, 0)
+        val end = LocalTime.of(8, 0)
+
+        assertTrue(isInDnd(LocalTime.of(23, 30), start, end))
+        assertTrue(isInDnd(LocalTime.of(0, 30), start, end))
+        assertTrue(isInDnd(LocalTime.of(7, 59), start, end))
+        assertFalse(isInDnd(LocalTime.of(8, 0), start, end))
+        assertFalse(isInDnd(LocalTime.of(12, 0), start, end))
+        assertFalse(isInDnd(LocalTime.of(22, 59), start, end))
+    }
+
+    @Test
+    fun `dnd inside the same day`() {
+        val start = LocalTime.of(12, 0)
+        val end = LocalTime.of(14, 0)
+
+        assertTrue(isInDnd(LocalTime.of(12, 0), start, end))
+        assertTrue(isInDnd(LocalTime.of(13, 59), start, end))
+        assertFalse(isInDnd(LocalTime.of(14, 0), start, end))
+    }
+
+    @Test
+    fun `same start and end means dnd is off`() {
+        val time = LocalTime.of(9, 0)
+        assertFalse(isInDnd(time, time, time))
+    }
+
+    @Test
+    fun `minutes until dnd ends rolls over to tomorrow`() {
+        val start = LocalTime.of(23, 0)
+        val end = LocalTime.of(8, 0)
+
+        assertEquals(510L, minutesUntilDndEnd(LocalTime.of(23, 30), start, end))
+        assertEquals(60L, minutesUntilDndEnd(LocalTime.of(7, 0), start, end))
+        assertEquals(0L, minutesUntilDndEnd(LocalTime.of(12, 0), start, end))
+    }
+
+    // ---- 指令 ----
+
+    @Test
+    fun `instruction carries the time and the pass escape hatch`() {
+        val text = buildProactiveInstruction(
+            now = ZonedDateTime.of(2026, 10, 31, 19, 50, 0, 0, ZoneId.of("Asia/Shanghai")),
+            minutesSinceUserMessage = 47,
+            minutesSinceAssistantMessage = 133,
+        )
+
+        assertTrue(text.contains("[自动触发]"))
+        assertTrue(text.contains("10月31日 19:50"))
+        assertTrue(text.contains("周六"))
+        assertTrue(text.contains("47 分钟"))
+        assertTrue(text.contains("2 小时 13 分"))
+        assertTrue(text.contains("[PASS]"))
+        // 指令要短：模型会照着输入的篇幅决定自己说多长
+        assertTrue("instruction is too long: ${text.length}", text.length < 260)
+    }
+
+    @Test
+    fun `instruction omits the last speech line when it never spoke`() {
+        val text = buildProactiveInstruction(
+            now = ZonedDateTime.of(2026, 10, 31, 9, 5, 0, 0, ZoneId.of("Asia/Shanghai")),
+            minutesSinceUserMessage = 5,
+            minutesSinceAssistantMessage = null,
+        )
+
+        assertFalse(text.contains("最后一次发言"))
+        assertTrue(text.contains("5 分钟"))
+    }
+
+    @Test
+    fun `instruction still reads well without any history timing`() {
+        val text = buildProactiveInstruction(
+            now = ZonedDateTime.of(2026, 10, 31, 9, 5, 0, 0, ZoneId.of("Asia/Shanghai")),
+            minutesSinceUserMessage = null,
+            minutesSinceAssistantMessage = null,
+        )
+
+        assertTrue(text.contains("[自动触发]"))
+        assertTrue(text.contains("[PASS]"))
+        // 没有任何历史时间也要能读通，不能留下空行或半句话
+        assertFalse(text.contains("距对方"))
+        assertFalse(text.contains("距你"))
+        assertTrue(text.length < 200)
+    }
+
+    // ---- 配置 ----
+
+    @Test
+    fun `schedule reads the assistant settings`() {
+        val schedule = ProactiveSchedule.of(
+            Assistant(proactiveIntervalMinutes = 3, proactiveIntervalMaxMinutes = 9)
+        )
+        assertEquals(3, schedule.minMinutes)
+        assertEquals(9, schedule.maxMinutes)
+    }
+
+    @Test
+    fun `dnd window is null when either end cannot be parsed`() {
+        assertNull(Assistant(proactiveDndStart = "oops").dndWindow())
+        assertNull(Assistant(proactiveDndStart = "23:00", proactiveDndEnd = "23:00").dndWindow())
+        assertEquals(
+            LocalTime.of(23, 0) to LocalTime.of(8, 0),
+            Assistant().dndWindow(),
+        )
+    }
+}

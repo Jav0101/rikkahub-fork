@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.rerere.common.android.appTempFolder
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.ai.ProactiveMessageScheduler
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
@@ -58,6 +59,7 @@ const val CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID = "chat_live_update"
 const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server"
 const val MEDIA_CREATION_NOTIFICATION_CHANNEL_ID = "media_creation"
 const val MEMORY_DREAM_NOTIFICATION_CHANNEL_ID = "memory_dream"
+const val PROACTIVE_NOTIFICATION_CHANNEL_ID = "proactive_message"
 
 class RikkaHubApp : Application() {
     override fun onCreate() {
@@ -115,6 +117,7 @@ class RikkaHubApp : Application() {
         // Resume media generations interrupted by the last process death
         resumeMediaCreations()
         resumeMemoryConsolidation()
+        resumeProactiveMessages()
 
         // Increment launch count
         incrementLaunchCount()
@@ -130,6 +133,13 @@ class RikkaHubApp : Application() {
                 Log.e(TAG, "resumeMediaCreations failed", it)
             }
         }
+    }
+
+    private fun resumeProactiveMessages() {
+        // 被强杀、重启之后 WorkManager 里的任务可能已经丢了；启动时补排一次，
+        // 已经排好的用 KEEP，不会把倒计时推后
+        runCatching { get<ProactiveMessageScheduler>().start() }
+            .onFailure { Log.e(TAG, "resumeProactiveMessages failed", it) }
     }
 
     private fun resumeMemoryConsolidation() {
@@ -302,6 +312,12 @@ class RikkaHubApp : Application() {
             .setShowBadge(false)
             .build()
         notificationManager.createNotificationChannel(memoryDreamChannel)
+
+        val proactiveChannel = NotificationChannelCompat
+            .Builder(PROACTIVE_NOTIFICATION_CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+            .setName(getString(R.string.proactive_notification_channel))
+            .build()
+        notificationManager.createNotificationChannel(proactiveChannel)
     }
 
     override fun onTerminate() {

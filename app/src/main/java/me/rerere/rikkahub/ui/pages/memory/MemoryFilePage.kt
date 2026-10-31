@@ -51,6 +51,7 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.PencilEdit01
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.RECALL_PATH
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.memoryTitleOf
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
@@ -234,6 +235,7 @@ fun MemoryFilePage(memoryId: String, path: String?) {
                 body = draftBody,
                 onBodyChange = { draftBody = it },
                 contentValid = draftContentValid,
+                showBlockMarkerHint = base.path == RECALL_PATH,
             )
 
             file != null -> MemoryFileDetail(innerPadding = innerPadding, file = file)
@@ -327,6 +329,7 @@ private fun MemoryFileDetail(
  * @param titlePlaceholder 标题留空时界面上会显示的名字，从路径推出来
  * @param aliasInput 别名输入框里还没加进 [aliases] 的那个
  * @param contentValid 拼出来的整个文件是否没超过大小上限
+ * @param showBlockMarkerHint 编辑的是 /recall.md：正文行尾带着块的内部索引，要说明一下它是什么
  */
 @Composable
 private fun MemoryFileEditor(
@@ -346,6 +349,7 @@ private fun MemoryFileEditor(
     body: String,
     onBodyChange: (String) -> Unit,
     contentValid: Boolean,
+    showBlockMarkerHint: Boolean,
 ) {
     Column(
         modifier = Modifier
@@ -361,11 +365,21 @@ private fun MemoryFileEditor(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // 紧跟在顶栏的标题下面，左边和标题对齐
-        Text(
-            text = stringResource(R.string.memory_file_page_edit_warning),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.memory_file_page_edit_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // recall 的条目行尾带着块名，编辑框里是原文，不解释一句会以为是垃圾
+            if (showBlockMarkerHint) {
+                Text(
+                    text = stringResource(R.string.memory_file_page_block_marker_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         CardGroup {
             if (path != null) {
                 formItem(

@@ -1581,6 +1581,7 @@
   <string name="assistant_page_memory_dream_removed">已移除 %s</string>
   <string name="memory_file_page_title">標題</string>
   <string name="memory_file_page_edit_warning">盡量避免手動編輯記憶，建議在聊天介面讓 AI 替你記住或更改記憶</string>
+  <string name="memory_file_page_block_marker_hint">行尾的 &lt;!-- b:… --&gt; 是內部索引，刪掉不會遺失記憶，只是失去去重精度</string>
   <string name="setting_provider_page_context_length">上下文長度</string>
   <string name="setting_provider_page_context_length_custom">自訂</string>
   <string name="setting_media_page_asset_storage">素材儲存</string>
@@ -1797,4 +1798,18 @@
   <string name="setting_model_page_memory_model">記憶整理模型</string>
   <string name="setting_model_page_memory_model_desc">用於在背景將對話整理為長期記憶的模型；未設定時會使用快速模型</string>
   <string name="setting_model_page_memory_model_follow_fast">跟隨快速模型</string>
+  <string name="proactive_title">主動訊息</string>
+  <string name="proactive_desc">每隔一段時間問一次模型要不要開口，回 [PASS] 就什麼都不留。</string>
+  <string name="proactive_enable">開啟</string>
+  <string name="proactive_enable_desc">關掉後不再有任何主動訊息</string>
+  <string name="proactive_interval">觸發間隔</string>
+  <string name="proactive_interval_desc">每隔 N~M 分鐘觸發一次，區間內隨機，每次觸發後重新抽</string>
+  <string name="proactive_interval_invalid">下限要大於 0，且不能超過上限</string>
+  <string name="proactive_unit_minutes">分鐘</string>
+  <string name="proactive_dnd_start">免打擾開始</string>
+  <string name="proactive_dnd_end">免打擾結束</string>
+  <string name="proactive_dnd_desc">結束時間後不會立刻補發，會再等一個間隔</string>
+  <string name="proactive_notification_channel">主動訊息</string>
+  <string name="stats_page_source_proactive">主動訊息</string>
+  <string name="assistant_detail_proactive_desc">每隔一段時間讓它自己開口</string>
 </resources>

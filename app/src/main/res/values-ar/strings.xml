@@ -1567,6 +1567,7 @@
   <string name="assistant_page_memory_dream_removed">تمت إزالة %s</string>
   <string name="memory_file_page_title">العنوان</string>
   <string name="memory_file_page_edit_warning">حاول ألا تحرر الذكريات يدويًا. بدلًا من ذلك، اطلب من الذكاء الاصطناعي في الدردشة أن يتذكر الأشياء أو يغيّرها نيابةً عنك.</string>
+  <string name="memory_file_page_block_marker_hint">&lt;!-- b:… --&gt; في نهاية السطر فهرس داخلي. حذفه لا يفقد الذكرى، لكنه يقلل دقة إزالة التكرار.</string>
   <string name="setting_provider_page_context_length">طول السياق</string>
   <string name="setting_provider_page_context_length_custom">مخصص</string>
   <string name="setting_media_page_asset_storage">تخزين الأصول</string>
@@ -1781,4 +1782,18 @@
   <string name="setting_model_page_memory_model">نموذج توطيد الذاكرة</string>
   <string name="setting_model_page_memory_model_desc">النموذج المستخدم لتنظيم المحادثات في الذاكرة طويلة المدى في الخلفية؛ يستخدم النموذج السريع عند عدم تعيينه</string>
   <string name="setting_model_page_memory_model_follow_fast">نفس النموذج السريع</string>
+  <string name="proactive_title">رسائل تلقائية</string>
+  <string name="proactive_desc">يسأل النموذج على فترات عشوائية إن كان يريد أن يقول شيئًا. إذا رد بـ [PASS] فلا يُحفظ شيء.</string>
+  <string name="proactive_enable">تفعيل</string>
+  <string name="proactive_enable_desc">إيقاف جميع الرسائل التلقائية</string>
+  <string name="proactive_interval">الفاصل الزمني</string>
+  <string name="proactive_interval_desc">كل N~M دقيقة، ويُختار الفاصل عشوائيًا في كل مرة</string>
+  <string name="proactive_interval_invalid">يجب أن يكون الحد الأدنى أكبر من 0 وألا يتجاوز الحد الأعلى</string>
+  <string name="proactive_unit_minutes">دقيقة</string>
+  <string name="proactive_dnd_start">عدم الإزعاج من</string>
+  <string name="proactive_dnd_end">عدم الإزعاج حتى</string>
+  <string name="proactive_dnd_desc">لا يُرسل شيء بعد هذا الوقت مباشرة، بل يُنتظر فاصل إضافي</string>
+  <string name="proactive_notification_channel">رسائل تلقائية</string>
+  <string name="stats_page_source_proactive">تلقائي</string>
+  <string name="assistant_detail_proactive_desc">يدعها تبدأ الحديث من تلقاء نفسها</string>
 </resources>

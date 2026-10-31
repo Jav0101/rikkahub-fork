@@ -145,6 +145,9 @@ class MemoryConsolidationScheduler(
     fun statusOf(memoryId: String): Flow<MemoryConsolidationStatus> =
         status.map { it[memoryId] ?: MemoryConsolidationStatus() }.distinctUntilChanged()
 
+    /** 这个记忆库现在有没有在整理。主动消息要避开，免得两条请求同时打同一个记忆库 */
+    fun isRunning(memoryId: String): Boolean = status.value[memoryId]?.running == true
+
     /** 一轮对话结束：空闲一段时间后整理（一轮对话本身不产生候选，只刷新待整理的块） */
     fun onTurnFinished(conversation: Conversation) = schedule(conversation, newBlock = false)
 

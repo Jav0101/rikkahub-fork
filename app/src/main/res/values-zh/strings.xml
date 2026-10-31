@@ -1588,6 +1588,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_memory_dream_removed">已移除 %s</string>
   <string name="memory_file_page_title">标题</string>
   <string name="memory_file_page_edit_warning">尽量避免手动编辑记忆，推荐在聊天界面让 AI 替你记住或者更改记忆</string>
+  <string name="memory_file_page_block_marker_hint">行尾的 &lt;!-- b:… --&gt; 是内部索引，删掉不丢记忆，只是失去去重精度</string>
   <string name="setting_provider_page_context_length">上下文长度</string>
   <string name="setting_provider_page_context_length_custom">自定义</string>
   <string name="setting_media_page_asset_storage">素材存储</string>
@@ -1804,4 +1805,18 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_model_page_memory_model">记忆整理模型</string>
   <string name="setting_model_page_memory_model_desc">用于在后台将对话整理为长期记忆的模型；未设置时使用快速模型</string>
   <string name="setting_model_page_memory_model_follow_fast">跟随快速模型</string>
+  <string name="proactive_title">主动消息</string>
+  <string name="proactive_desc">每隔一段时间问一次模型要不要开口，回 [PASS] 就什么都不留。</string>
+  <string name="proactive_enable">开启</string>
+  <string name="proactive_enable_desc">关掉后不再有任何主动消息</string>
+  <string name="proactive_interval">触发间隔</string>
+  <string name="proactive_interval_desc">每隔 N~M 分钟触发一次，区间内随机，每次触发后重新抽</string>
+  <string name="proactive_interval_invalid">下限要大于 0，且不能超过上限</string>
+  <string name="proactive_unit_minutes">分钟</string>
+  <string name="proactive_dnd_start">免打扰开始</string>
+  <string name="proactive_dnd_end">免打扰结束</string>
+  <string name="proactive_dnd_desc">结束时间后不会立刻补发，会再等一个间隔</string>
+  <string name="proactive_notification_channel">主动消息</string>
+  <string name="stats_page_source_proactive">主动消息</string>
+  <string name="assistant_detail_proactive_desc">每隔一段时间让它自己开口</string>
 </resources>

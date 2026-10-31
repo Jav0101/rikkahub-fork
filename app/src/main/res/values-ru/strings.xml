@@ -1569,6 +1569,7 @@
   <string name="chat_message_tool_list_memory">Перечислил воспоминания</string>
   <string name="memory_file_page_title">Заголовок</string>
   <string name="memory_file_page_edit_warning">Постарайтесь не редактировать воспоминания вручную. Вместо этого попросите ИИ в чате запомнить или изменить что-то для вас.</string>
+  <string name="memory_file_page_block_marker_hint">&lt;!-- b:… --&gt; в конце строки — это внутренний индекс. Если его удалить, воспоминание не пропадёт, но точность дедупликации снизится.</string>
   <string name="setting_provider_page_context_length">Длина контекста</string>
   <string name="setting_provider_page_context_length_custom">Пользовательский</string>
   <string name="setting_media_page_asset_storage">Хранилище ресурсов</string>
@@ -1783,4 +1784,18 @@
   <string name="setting_model_page_memory_model">Модель консолидации памяти</string>
   <string name="setting_model_page_memory_model_desc">Модель, которая организует диалоги в долговременную память в фоновом режиме; если не задана, используется быстрая модель</string>
   <string name="setting_model_page_memory_model_follow_fast">Как у быстрой модели</string>
+  <string name="proactive_title">Инициативные сообщения</string>
+  <string name="proactive_desc">Спрашивает модель через случайные промежутки, хочет ли она что-то сказать. При ответе [PASS] ничего не сохраняется.</string>
+  <string name="proactive_enable">Включить</string>
+  <string name="proactive_enable_desc">Отключает все инициативные сообщения</string>
+  <string name="proactive_interval">Интервал</string>
+  <string name="proactive_interval_desc">Каждые N~M минут, интервал выбирается заново каждый раз</string>
+  <string name="proactive_interval_invalid">Нижняя граница должна быть больше 0 и не превышать верхнюю</string>
+  <string name="proactive_unit_minutes">мин</string>
+  <string name="proactive_dnd_start">Не беспокоить с</string>
+  <string name="proactive_dnd_end">Не беспокоить до</string>
+  <string name="proactive_dnd_desc">Сразу после этого времени сообщение не отправляется, ожидается ещё один интервал</string>
+  <string name="proactive_notification_channel">Инициативные сообщения</string>
+  <string name="stats_page_source_proactive">Инициативные</string>
+  <string name="assistant_detail_proactive_desc">Позволяет ей заговорить первой</string>
 </resources>
