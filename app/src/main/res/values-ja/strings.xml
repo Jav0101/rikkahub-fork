@@ -1798,4 +1798,10 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="proactive_notification_channel">自発メッセージ</string>
   <string name="stats_page_source_proactive">自発</string>
   <string name="assistant_detail_proactive_desc">ときどき自分から話しかけさせます</string>
+  <string name="proactive_restricted_title">バックグラウンド実行が制限されています</string>
+  <string name="proactive_restricted_desc">自発メッセージは送信されません。タップしてシステム設定でバックグラウンド動作を許可してください</string>
+  <string name="proactive_usage_title">アプリの使用状況を含める</string>
+  <string name="proactive_usage_desc">最近何を使っているかをモデルに伝えます。「使用状況へのアクセス」権限が必要で、未許可なら自動的に省略されます</string>
+  <string name="setting_provider_cache_discount">プロンプトキャッシュ割引</string>
+  <string name="setting_provider_cache_discount_desc">公式 API はキャッシュヒット時に通常の 1/10〜1/50 の料金になります。オフにすると自発メッセージは直近数ターンだけを送るので、従量課金の中継に適しています</string>
 </resources>

@@ -7,6 +7,8 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
+import me.rerere.rikkahub.data.ai.prompts.proactiveText
+import me.rerere.rikkahub.data.ai.prompts.trimForProactive
 import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
 import me.rerere.rikkahub.data.model.Assistant
 import org.junit.Assert.assertEquals
@@ -48,7 +50,10 @@ class ProactiveMessageTest {
 
     @Test
     fun `plain text is the message`() {
-        assertEquals("在做什么呢", reply(UIMessagePart.Text("  在做什么呢 ")).proactiveReplyOrNull())
+        assertEquals(
+            "在做什么呢",
+            reply(UIMessagePart.Text("  在做什么呢 ")).proactiveReplyOrNull()?.proactiveText(),
+        )
     }
 
     @Test
@@ -56,8 +61,17 @@ class ProactiveMessageTest {
         assertEquals(
             "刚看到楼下在放烟花",
             reply(UIMessagePart.Text("<think>随便说点什么</think>\n刚看到楼下在放烟花"))
-                .proactiveReplyOrNull(),
+                .proactiveReplyOrNull()?.proactiveText(),
         )
+    }
+
+    @Test
+    fun `thinking is kept as a reasoning part so the bubble matches a normal reply`() {
+        val message = reply(UIMessagePart.Text("<think>她好像不在</think>\n那我先睡了"))
+            .proactiveReplyOrNull()
+
+        assertTrue(message!!.parts.any { it is UIMessagePart.Reasoning })
+        assertEquals("那我先睡了", message.proactiveText())
     }
 
     @Test
@@ -203,5 +217,89 @@ class ProactiveMessageTest {
             LocalTime.of(23, 0) to LocalTime.of(8, 0),
             Assistant().dndWindow(),
         )
+    }
+
+    // ---- 精简上下文 ----
+
+    private fun uiMessage(role: MessageRole, text: String, checkpoint: Boolean = false) =
+        UIMessage(role = role, parts = listOf(UIMessagePart.Text(text)), isContextCheckpoint = checkpoint)
+
+    @Test
+    fun `trimmed context keeps the checkpoint and the last turns`() {
+        val messages = buildList {
+            repeat(20) { add(uiMessage(MessageRole.USER, "u$it")); add(uiMessage(MessageRole.ASSISTANT, "a$it")) }
+            add(uiMessage(MessageRole.USER, "总结", checkpoint = true))
+            repeat(20) { add(uiMessage(MessageRole.USER, "b$it")); add(uiMessage(MessageRole.ASSISTANT, "c$it")) }
+        }
+
+        val trimmed = messages.trimForProactive(turns = 3)
+
+        assertEquals("总结", trimmed.first().toText())
+        assertEquals(1 + 6, trimmed.size)   // 检查点 + 最近 3 轮
+        assertEquals("b19", trimmed[5].toText())
+        assertEquals("c19", trimmed[6].toText())
+    }
+
+    @Test
+    fun `trimmed context never starts with an assistant message`() {
+        // a1 是主动消息：历史里会出现连续两条 assistant，窗口正好从它开始时要丢掉
+        val messages = listOf(
+            uiMessage(MessageRole.USER, "u0"),
+            uiMessage(MessageRole.ASSISTANT, "a0"),
+            uiMessage(MessageRole.ASSISTANT, "a1"),
+            uiMessage(MessageRole.USER, "u1"),
+            uiMessage(MessageRole.ASSISTANT, "a2"),
+            uiMessage(MessageRole.ASSISTANT, "a3"),
+        )
+
+        val trimmed = messages.trimForProactive(turns = 2)   // 取最后 4 条，开头是 a1
+
+        assertEquals(MessageRole.USER, trimmed.first().role)
+        assertEquals("u1", trimmed.first().toText())
+    }
+
+    @Test
+    fun `trimmed context falls back when nothing user-like is left`() {
+        val messages = listOf(
+            uiMessage(MessageRole.ASSISTANT, "a0"),
+            uiMessage(MessageRole.ASSISTANT, "a1"),
+        )
+        // 全被丢掉时宁可发完整历史，也不能发空上下文
+        assertEquals(messages, messages.trimForProactive(turns = 1))
+    }
+
+    // ---- 使用情况 ----
+
+    @Test
+    fun `usage line is compact and mentions the foreground app`() {
+        val text = buildProactiveInstruction(
+            now = ZonedDateTime.of(2026, 10, 31, 22, 10, 0, 0, ZoneId.of("Asia/Shanghai")),
+            minutesSinceUserMessage = 30,
+            minutesSinceAssistantMessage = 30,
+            usage = ProactiveUsage(
+                totalMinutes = 214,
+                apps = listOf(
+                    ProactiveUsage.AppUsage("微信", 82),
+                    ProactiveUsage.AppUsage("小红书", 41),
+                ),
+                foregroundApp = "小红书",
+            ),
+        )
+
+        assertTrue(text.contains("214 分钟"))
+        assertTrue(text.contains("微信 82"))
+        assertTrue(text.contains("现在在用 小红书"))
+    }
+
+    @Test
+    fun `no usage means no usage line`() {
+        val text = buildProactiveInstruction(
+            now = ZonedDateTime.of(2026, 10, 31, 22, 10, 0, 0, ZoneId.of("Asia/Shanghai")),
+            minutesSinceUserMessage = 30,
+            minutesSinceAssistantMessage = null,
+            usage = null,
+        )
+
+        assertFalse(text.contains("屏幕时间"))
     }
 }

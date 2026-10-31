@@ -109,6 +109,13 @@ fun ProviderConfigure(
                 onCheckedChange = { onEdit(provider.copyProvider(enabled = it)) },
                 headlineContent = { Text(stringResource(R.string.setting_provider_page_enable)) },
             )
+            // 决定主动消息发多长的上下文：有缓存折扣就发完整历史吃命中，没有就只发最近几轮
+            switchItem(
+                checked = provider.cacheHitDiscount,
+                onCheckedChange = { onEdit(provider.copyProvider(cacheHitDiscount = it)) },
+                headlineContent = { Text(stringResource(R.string.setting_provider_cache_discount)) },
+                supportingContent = { Text(stringResource(R.string.setting_provider_cache_discount_desc)) },
+            )
         }
 
         when (provider) {
@@ -151,19 +158,22 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
     val converted: ProviderSetting.ApiKey = when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI(
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
-            customHeaders = this.customHeaders, builtIn = this.builtIn,
+            customHeaders = this.customHeaders, cacheHitDiscount = this.cacheHitDiscount,
+            builtIn = this.builtIn,
             description = this.description, shortDescription = this.shortDescription,
             apiKey = apiKey, baseUrl = convertedBaseUrl
         )
         ProviderSetting.Google::class -> ProviderSetting.Google(
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
-            customHeaders = this.customHeaders, builtIn = this.builtIn,
+            customHeaders = this.customHeaders, cacheHitDiscount = this.cacheHitDiscount,
+            builtIn = this.builtIn,
             description = this.description, shortDescription = this.shortDescription,
             apiKey = apiKey, baseUrl = convertedBaseUrl
         )
         ProviderSetting.Claude::class -> ProviderSetting.Claude(
             id = this.id, enabled = this.enabled, name = this.name, models = this.models,
-            customHeaders = this.customHeaders, builtIn = this.builtIn,
+            customHeaders = this.customHeaders, cacheHitDiscount = this.cacheHitDiscount,
+            builtIn = this.builtIn,
             description = this.description, shortDescription = this.shortDescription,
             apiKey = apiKey, baseUrl = convertedBaseUrl
         )

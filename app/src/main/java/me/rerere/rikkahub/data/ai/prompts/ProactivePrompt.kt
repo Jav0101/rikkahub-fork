@@ -2,7 +2,9 @@ package me.rerere.rikkahub.data.ai.prompts
 
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
+import me.rerere.rikkahub.data.ai.ProactiveUsage
 import me.rerere.rikkahub.data.ai.transformers.transformThinkTags
 import kotlin.time.Clock
 
@@ -19,6 +21,7 @@ internal fun buildProactiveInstruction(
     now: ZonedDateTime,
     minutesSinceUserMessage: Long?,
     minutesSinceAssistantMessage: Long?,
+    usage: ProactiveUsage? = null,
 ): String = buildString {
     append("[自动触发] 现在 ")
     append(now.format(CLOCK_FORMAT))
@@ -37,6 +40,16 @@ internal fun buildProactiveInstruction(
         append(durationText(minutesSinceAssistantMessage))
         appendLine("。")
     }
+    // 有使用情况就顺带一句：模型能说出"还在看剧啊"这种话，靠的就是这个
+    if (usage != null && usage.apps.isNotEmpty()) {
+        append("今天屏幕时间 ")
+        append(usage.totalMinutes)
+        append(" 分钟（")
+        append(usage.apps.joinToString("、") { "${it.name} ${it.minutes}" })
+        append("）")
+        usage.foregroundApp?.let { append("，现在在用 $it") }
+        appendLine("。")
+    }
     appendLine()
     appendLine("你可以开口，也可以不开口。")
     appendLine("- 想说什么就直接说，一到两句，不要铺垫")
@@ -46,24 +59,50 @@ internal fun buildProactiveInstruction(
     append("不要调用任何工具。")
 }
 
+/** 精简模式下保留的轮数：一轮 = 一次 user + 一次 assistant */
+private const val PROACTIVE_TRIM_TURNS = 8
+
+/**
+ * 精简上下文：最后一个压缩检查点 + 最近几轮。
+ *
+ * 只裁历史，system 不动——人格、记忆、工具说明保持和正常对话一致，否则行为会明显走样。
+ * 检查点必须带上：它上面只有一行「此处之前的对话已压缩」占位符，丢了模型就完全不知道
+ * 前面发生过什么。
+ */
+internal fun List<UIMessage>.trimForProactive(turns: Int = PROACTIVE_TRIM_TURNS): List<UIMessage> {
+    if (isEmpty()) return this
+    val checkpointIndex = indexOfLast { it.isContextCheckpoint }
+    val tail = if (checkpointIndex >= 0) subList(checkpointIndex + 1, size) else this
+    // 请求不能以 assistant 开场，裁到哪算哪之后把开头这些丢掉
+    val body = tail.takeLast(turns * 2).dropWhile { it.role != MessageRole.USER }
+    val head = if (checkpointIndex >= 0) listOf(this[checkpointIndex]) else emptyList()
+    val result = head + body
+    // 全被丢掉时（例如只有一串 assistant）宁可发完整历史，也别发一条空上下文
+    return result.ifEmpty { this }
+}
+
 /**
  * 从模型回复里取主动消息的正文。
  *
  * 返回 null 的三种情况都一样处理：发起了工具调用、只有思考没有正文、明确回了 [PASS]。
  * 空回复也当 PASS——否则会走进重试逻辑，白花一次请求。
  */
-internal fun UIMessage.proactiveReplyOrNull(): String? {
+internal fun UIMessage.proactiveReplyOrNull(): UIMessage? {
     // 指令里写了不要调工具，真调了就整条丢掉，不执行也不落库
     if (getTools().isNotEmpty()) return null
-    val text = listOf(this)
+    // 保留转换后的整条消息：<think> 会被拆成 Reasoning part，界面上的思考链和时长都靠它；
+    // 只取文本的话，这条消息就和正常回复长得不一样了
+    val processed = listOf(this)
         .transformThinkTags(now = Clock.System.now(), generationFinished = true)
         .single()
-        .toText()
-        .trim()
+    val text = processed.toText().trim()
     if (text.isEmpty()) return null
     if (text.startsWith("[PASS]", ignoreCase = true)) return null
-    return text
+    return processed
 }
+
+/** 正文：通知栏和会话列表预览用的纯文本，思考内容不算 */
+internal fun UIMessage.proactiveText(): String = toText().trim()
 
 private fun durationText(minutes: Long): String = when {
     minutes < 1 -> "不到 1 分钟"

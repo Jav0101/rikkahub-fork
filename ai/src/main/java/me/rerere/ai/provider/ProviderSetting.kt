@@ -56,6 +56,14 @@ sealed class ProviderSetting {
     abstract val models: List<Model>
     abstract val customHeaders: List<CustomHeader>
 
+    /**
+     * 这个 provider 的缓存命中价是否明显低于未命中价。
+     *
+     * 官网大多打 1/10 ~ 1/50，中转站基本按 1:1 全价。主动消息据此选择上下文长度：
+     * 有折扣就发完整历史吃前缀命中，没有折扣就只发检查点 + 最近几轮，少发就是省钱。
+     */
+    abstract val cacheHitDiscount: Boolean
+
     abstract val builtIn: Boolean
     abstract val description:
         @Composable()
@@ -80,6 +88,7 @@ sealed class ProviderSetting {
         name: String = this.name,
         models: List<Model> = this.models,
         customHeaders: List<CustomHeader> = this.customHeaders,
+        cacheHitDiscount: Boolean = this.cacheHitDiscount,
         builtIn: Boolean = this.builtIn,
         description: @Composable (() -> Unit) = this.description,
         shortDescription: @Composable (() -> Unit) = this.shortDescription,
@@ -94,6 +103,7 @@ sealed class ProviderSetting {
         override var models: List<Model> = emptyList(),
         override val quotaQuery: QuotaQuery = QuotaQuery(),
         override val customHeaders: List<CustomHeader> = emptyList(),
+        override val cacheHitDiscount: Boolean = true,
         @Transient override val builtIn: Boolean = false,
         @Transient override val description: @Composable (() -> Unit) = {},
         @Transient override val shortDescription: @Composable (() -> Unit) = {},
@@ -112,6 +122,7 @@ sealed class ProviderSetting {
             name: String,
             models: List<Model>,
             customHeaders: List<CustomHeader>,
+            cacheHitDiscount: Boolean,
             builtIn: Boolean,
             description: @Composable (() -> Unit),
             shortDescription: @Composable (() -> Unit),
@@ -122,6 +133,7 @@ sealed class ProviderSetting {
                 name = name,
                 models = models,
                 customHeaders = customHeaders,
+                cacheHitDiscount = cacheHitDiscount,
                 builtIn = builtIn,
                 description = description,
                 shortDescription = shortDescription
@@ -139,6 +151,7 @@ sealed class ProviderSetting {
         override val quotaQuery: QuotaQuery =
             QuotaQuery(headers = listOf(CustomHeader("x-goog-api-key", "{{apiKey}}"))),
         override val customHeaders: List<CustomHeader> = emptyList(),
+        override val cacheHitDiscount: Boolean = true,
         @Transient override val builtIn: Boolean = false,
         @Transient override val description: @Composable (() -> Unit) = {},
         @Transient override val shortDescription: @Composable (() -> Unit) = {},
@@ -160,6 +173,7 @@ sealed class ProviderSetting {
             name: String,
             models: List<Model>,
             customHeaders: List<CustomHeader>,
+            cacheHitDiscount: Boolean,
             builtIn: Boolean,
             description: @Composable (() -> Unit),
             shortDescription: @Composable (() -> Unit),
@@ -170,6 +184,7 @@ sealed class ProviderSetting {
                 name = name,
                 models = models,
                 customHeaders = customHeaders,
+                cacheHitDiscount = cacheHitDiscount,
                 builtIn = builtIn,
                 description = description,
                 shortDescription = shortDescription,
@@ -186,6 +201,7 @@ sealed class ProviderSetting {
         override var models: List<Model> = emptyList(),
         override val quotaQuery: QuotaQuery = QuotaQuery(headers = listOf(CustomHeader("x-api-key", "{{apiKey}}"))),
         override val customHeaders: List<CustomHeader> = emptyList(),
+        override val cacheHitDiscount: Boolean = true,
         @Transient override val builtIn: Boolean = false,
         @Transient override val description: @Composable (() -> Unit) = {},
         @Transient override val shortDescription: @Composable (() -> Unit) = {},
@@ -202,6 +218,7 @@ sealed class ProviderSetting {
             name: String,
             models: List<Model>,
             customHeaders: List<CustomHeader>,
+            cacheHitDiscount: Boolean,
             builtIn: Boolean,
             description: @Composable (() -> Unit),
             shortDescription: @Composable (() -> Unit),
@@ -212,6 +229,7 @@ sealed class ProviderSetting {
                 name = name,
                 models = models,
                 customHeaders = customHeaders,
+                cacheHitDiscount = cacheHitDiscount,
                 builtIn = builtIn,
                 description = description,
                 shortDescription = shortDescription,
@@ -253,6 +271,7 @@ sealed class ProviderSetting {
         override val name: String = "ChatGPT",
         override val models: List<Model> = emptyList(),
         override val customHeaders: List<CustomHeader> = emptyList(),
+        override val cacheHitDiscount: Boolean = true,
         @Transient override val builtIn: Boolean = false,
         @Transient override val description: @Composable (() -> Unit) = {},
         @Transient override val shortDescription: @Composable (() -> Unit) = {},
@@ -266,6 +285,7 @@ sealed class ProviderSetting {
             name: String,
             models: List<Model>,
             customHeaders: List<CustomHeader>,
+            cacheHitDiscount: Boolean,
             builtIn: Boolean,
             description: @Composable (() -> Unit),
             shortDescription: @Composable (() -> Unit),
@@ -276,6 +296,7 @@ sealed class ProviderSetting {
                 name = name,
                 models = models,
                 customHeaders = customHeaders,
+                cacheHitDiscount = cacheHitDiscount,
                 builtIn = builtIn,
                 description = description,
                 shortDescription = shortDescription,
@@ -291,6 +312,7 @@ sealed class ProviderSetting {
         override val name: String = "Grok",
         override val models: List<Model> = emptyList(),
         override val customHeaders: List<CustomHeader> = emptyList(),
+        override val cacheHitDiscount: Boolean = true,
         @Transient override val builtIn: Boolean = false,
         @Transient override val description: @Composable (() -> Unit) = {},
         @Transient override val shortDescription: @Composable (() -> Unit) = {},
@@ -304,6 +326,7 @@ sealed class ProviderSetting {
             name: String,
             models: List<Model>,
             customHeaders: List<CustomHeader>,
+            cacheHitDiscount: Boolean,
             builtIn: Boolean,
             description: @Composable (() -> Unit),
             shortDescription: @Composable (() -> Unit),
@@ -314,6 +337,7 @@ sealed class ProviderSetting {
                 name = name,
                 models = models,
                 customHeaders = customHeaders,
+                cacheHitDiscount = cacheHitDiscount,
                 builtIn = builtIn,
                 description = description,
                 shortDescription = shortDescription,

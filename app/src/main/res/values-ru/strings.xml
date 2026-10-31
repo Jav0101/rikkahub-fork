@@ -1798,4 +1798,10 @@
   <string name="proactive_notification_channel">Инициативные сообщения</string>
   <string name="stats_page_source_proactive">Инициативные</string>
   <string name="assistant_detail_proactive_desc">Позволяет ей заговорить первой</string>
+  <string name="proactive_restricted_title">Фоновая работа ограничена</string>
+  <string name="proactive_restricted_desc">Инициативные сообщения не будут отправляться. Нажмите, чтобы разрешить фоновую работу в настройках системы</string>
+  <string name="proactive_usage_title">Передавать статистику приложений</string>
+  <string name="proactive_usage_desc">Сообщает модели, чем вы пользовались. Нужно разрешение на доступ к статистике, без него данные пропускаются</string>
+  <string name="setting_provider_cache_discount">Скидка на кэш промпта</string>
+  <string name="setting_provider_cache_discount_desc">Официальные API при попадании в кэш берут обычно 1/10–1/50 от цены входа. Если выключить, инициативные сообщения будут отправлять только последние несколько ходов — подходит для шлюзов с оплатой по токенам</string>
 </resources>

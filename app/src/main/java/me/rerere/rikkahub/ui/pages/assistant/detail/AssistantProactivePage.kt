@@ -1,5 +1,10 @@
 package me.rerere.rikkahub.ui.pages.assistant.detail
 
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +28,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,10 +36,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalTime
 import me.rerere.rikkahub.R
@@ -82,6 +92,8 @@ private fun ProactiveContent(
     assistant: Assistant,
     onUpdate: (Assistant) -> Unit,
 ) {
+    val backgroundRestricted = rememberBackgroundRestricted()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -107,8 +119,22 @@ private fun ProactiveContent(
             )
         }
 
+        // 系统把这个应用限制在后台时，JobScheduler 会拒绝派发任何任务，界面上看起来就是
+        // "开了但永远不响"。这行提示比让用户以为功能坏了强
+        if (assistant.enableProactiveMessage && backgroundRestricted) {
+            BackgroundRestrictedCard()
+        }
+
         if (assistant.enableProactiveMessage) {
             IntervalCard(assistant = assistant, onUpdate = onUpdate)
+            CardGroup {
+                switchItem(
+                    checked = assistant.proactiveIncludeUsage,
+                    onCheckedChange = { onUpdate(assistant.copy(proactiveIncludeUsage = it)) },
+                    headlineContent = { Text(stringResource(R.string.proactive_usage_title)) },
+                    supportingContent = { Text(stringResource(R.string.proactive_usage_desc)) },
+                )
+            }
             DndCard(assistant = assistant, onUpdate = onUpdate)
         }
     }
@@ -270,3 +296,54 @@ private fun DndTimeDialog(initial: LocalTime, onDismiss: () -> Unit, onConfirm: 
 
 private fun formatTime(time: LocalTime): String =
     "%02d:%02d".format(time.hour, time.minute)
+
+/**
+ * 系统是否限制了这个应用的后台运行。
+ *
+ * ColorOS / MIUI 这类系统在用户从最近任务划掉应用后会把 `RUN_ANY_IN_BACKGROUND` 设成
+ * ignore，JobScheduler 的隐式约束 `readyNotRestrictedInBg` 随即变成 false，主动消息的
+ * 定时任务就再也不会被派发——进程活着、约束满足都没用。切回前台会解除，所以每次回到
+ * 这个页面都重新读一次。
+ */
+@Composable
+private fun rememberBackgroundRestricted(): Boolean {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var restricted by remember { mutableStateOf(context.isBackgroundRestricted()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                restricted = context.isBackgroundRestricted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return restricted
+}
+
+private fun Context.isBackgroundRestricted(): Boolean =
+    getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+
+@Composable
+private fun BackgroundRestrictedCard() {
+    val context = LocalContext.current
+    CardGroup {
+        item(
+            onClick = {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(intent) }
+            },
+            headlineContent = {
+                Text(
+                    text = stringResource(R.string.proactive_restricted_title),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            },
+            supportingContent = { Text(stringResource(R.string.proactive_restricted_desc)) },
+        )
+    }
+}

@@ -1799,4 +1799,10 @@
   <string name="proactive_notification_channel">Proaktive Nachrichten</string>
   <string name="stats_page_source_proactive">Proaktiv</string>
   <string name="assistant_detail_proactive_desc">Lässt es von sich aus das Wort ergreifen</string>
+  <string name="proactive_restricted_title">Hintergrundaktivität ist eingeschränkt</string>
+  <string name="proactive_restricted_desc">Proaktive Nachrichten werden nicht ausgelöst. Tippen, um in den Systemeinstellungen Hintergrundaktivität zu erlauben</string>
+  <string name="proactive_usage_title">App-Nutzung mitschicken</string>
+  <string name="proactive_usage_desc">Teilt dem Modell mit, was du zuletzt benutzt hast. Benötigt die Berechtigung für Nutzungszugriff, sonst wird sie übersprungen</string>
+  <string name="setting_provider_cache_discount">Prompt-Cache-Rabatt</string>
+  <string name="setting_provider_cache_discount_desc">Offizielle APIs berechnen bei Cache-Treffern meist nur 1/10–1/50 des Eingabepreises. Deaktiviert senden proaktive Nachrichten nur die letzten Runden – passend für Relays mit Verbrauchsabrechnung</string>
 </resources>

@@ -507,16 +507,16 @@ val cacheHitDiscount: Boolean = true
 精简模式只在组装消息时生效：
 
 ```kotlin
-val contextMessages = when (mode) {
-    Full -> conversation.currentMessages
-    Trimmed -> {
-        val nodes = conversation.currentMessages
-        val checkpoint = nodes.lastOrNull { it.isContextCheckpoint }
-        val recent = nodes.takeLast(TRIM_TURNS * 2)   // K 轮 = K 组 user/assistant
-        if (checkpoint != null && checkpoint !in recent) listOf(checkpoint) + recent else recent
-    }
+val contextMessages = if (turn.providerSetting.cacheHitDiscount) {
+    conversation.currentMessages
+} else {
+    conversation.currentMessages.trimForProactive()   // 检查点 + 最近 8 轮
 }
 ```
+
+`limitContext` 本来就会丢掉检查点之前的内容，所以精简模式只是把"检查点之后"那一段再裁短。
+裁完必须保证请求不以 assistant 开场（历史里出现连续两条 assistant 是常态，主动消息之后就是），
+全被裁光时回退到完整历史，不能发一条空上下文。
 
 检查点必须补进去：它上面只有一行「此处之前的对话已压缩｜块 xxx」占位符，丢了模型就完全不知道前面发生过什么。
 
@@ -529,6 +529,7 @@ val contextMessages = when (mode) {
 | `proactiveEnabled` | false | 总开关，关掉时取消对应的 WorkManager 任务 |
 | `proactiveIntervalMinutes` / `Max` | 15 / 30 | 触发间隔区间，每次触发后重新抽。不设上下限，`1 / 1` 也允许 |
 | `proactiveDndStart` / `End` | 23:00 / 08:00 | 免打扰，支持跨零点 |
+| `proactiveIncludeUsage` | true | 附带今日应用使用情况，没授权自动跳过 |
 | `proactiveIncludeUsage` | true | 附带应用使用情况（无权限时自动失效） |
 | `proactiveContextMode` | 跟随 provider | 完整 / 精简 / 跟随 |
 
@@ -566,11 +567,12 @@ cacheHitDiscount: Boolean = true
 6. 用量：`UsageSource.PROACTIVE` + 统计页一行
 7. 单测：§13 里除"精简模式"外的全部
 
-### P1 — 好用
+### P1 — 好用（已完成）
 
-- 应用使用情况（抽 `ScreenTimeTool` 的 `computeForegroundTime` 成 service，要 `PACKAGE_USAGE_STATS` 权限）
-- 精简上下文模式 + `ProviderSetting.cacheHitDiscount`
-- DND 时间选择器从两个输入框换成 Material3 `TimePicker`
+- 应用使用情况：复用 `computeForegroundTime`，今日 TOP3 + 当前前台应用，写进指令最后一行
+- 精简上下文模式：`ProviderSetting.cacheHitDiscount`（默认 true），关掉后只发检查点 + 最近 8 轮
+- 后台限制检测：`ActivityManager.isBackgroundRestricted()`，设置页红字提示 + 跳转
+- DND 时间选择器已经是 Material3 `TimePicker`（P0 顺手做了）
 
 ### P2 — 体验
 
@@ -602,6 +604,42 @@ cacheHitDiscount: Boolean = true
 ```
 
 WorkManager 依赖已存在，不用改 `build.gradle.kts`。
+
+## 12.5 系统会偷偷关掉你（实测记录）
+
+真机验证"划掉后台还响不响"时踩到的，值得单独记一笔。
+
+现象：应用在前台时每分钟都触发，划掉之后再也不触发，控制台也没有请求。手动点开应用，
+那一分钟立刻收到一条——看起来像"重启就补跑"。
+
+实测（ColorOS / OPPO，`adb` 全程可复现）：
+
+```
+22:32:21  Killing 14652 (adj 400): remove task          ← 划掉，进程死了
+22:32:27  Start proc 18818 for next_app {RouteActivity}  ← 6 秒后系统又预启动回来
+22:34+    JOB 已到点，约束全满足，bucket=ACTIVE，进程活着，但没派发
+          Implicit constraints: readyNotRestrictedInBg: false
+          Ready: false (job=false ...)
+```
+
+`readyNotRestrictedInBg` 是 JobScheduler 的隐式约束：应用一旦被系统判定"后台受限"，
+**所有 job 一律不派发**，跟约束、待机桶、进程是否存活都无关。对应的 appop：
+
+```
+me.rerere.rikkahub.fork   RUN_ANY_IN_BACKGROUND: ignore   ← 被显式设过
+com.tencent.tim           No operations                   ← 默认允许
+```
+
+全系统只有这一个应用是 `false`，其他应用（含系统应用）都是 `true`。
+
+**三条落地结论**：
+
+1. 这不是 WorkManager 的问题，换 AlarmManager 也一样会被拦（前台服务除外，代价太大）
+2. 因为被拦的是"派发"，不是"进程"，所以"进程被预启动"完全没用——不要指望保活
+3. 解法只有让系统别把它标成受限：电池优化白名单 + ROM 的自启动/后台活动开关
+
+应用侧能做的是**检测并提示**：`ActivityManager.isBackgroundRestricted()` 读的就是这个状态，
+设置页在 `ON_RESUME` 时重读一次，受限就显示红字 + 跳转应用详情。否则用户只会以为功能坏了。
 
 ## 13. 单测
 

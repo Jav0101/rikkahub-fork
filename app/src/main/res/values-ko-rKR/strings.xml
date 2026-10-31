@@ -1798,4 +1798,10 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="proactive_notification_channel">자발적 메시지</string>
   <string name="stats_page_source_proactive">자발</string>
   <string name="assistant_detail_proactive_desc">때때로 먼저 말을 걸게 합니다</string>
+  <string name="proactive_restricted_title">백그라운드 실행이 제한됨</string>
+  <string name="proactive_restricted_desc">자발적 메시지가 전송되지 않습니다. 눌러서 시스템 설정에서 백그라운드 활동을 허용하세요</string>
+  <string name="proactive_usage_title">앱 사용 정보 포함</string>
+  <string name="proactive_usage_desc">최근에 무엇을 했는지 모델에게 알려줍니다. 사용 정보 접근 권한이 필요하며, 없으면 자동으로 생략됩니다</string>
+  <string name="setting_provider_cache_discount">프롬프트 캐시 할인</string>
+  <string name="setting_provider_cache_discount_desc">공식 API는 캐시 적중 시 보통 입력가의 1/10~1/50만 과금합니다. 끄면 자발적 메시지는 최근 몇 턴만 전송하므로 사용량 기반 중계에 적합합니다</string>
 </resources>

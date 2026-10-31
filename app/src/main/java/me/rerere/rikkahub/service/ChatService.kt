@@ -49,11 +49,14 @@ import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.ai.loadProactiveUsage
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
 import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
+import me.rerere.rikkahub.data.ai.prompts.proactiveText
+import me.rerere.rikkahub.data.ai.prompts.trimForProactive
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -99,6 +102,8 @@ import java.util.Locale
 import kotlin.uuid.Uuid
 import java.time.ZonedDateTime
 import kotlin.time.Clock
+import kotlin.time.TimeSource
+import kotlinx.datetime.toLocalDateTime
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import me.rerere.rikkahub.utils.sendNotification
@@ -956,26 +961,47 @@ class ChatService(
                 // 必须和正常对话同一个 turn：system、记忆、工具、recall 全都要一样，
                 // 否则前缀对不上，缓存白瞎
                 val turn = requestFactory.createContext(settings, conversation)
+                // 有缓存折扣的 provider 发完整历史（前缀全命中，命中价只要 1/10~1/50）；
+                // 中转站按 1:1 全价，少发 token 才是省钱，此时只发检查点 + 最近几轮
+                val contextMessages = if (turn.providerSetting.cacheHitDiscount) {
+                    conversation.currentMessages
+                } else {
+                    conversation.currentMessages.trimForProactive()
+                }
                 val timeZone = TimeZone.currentSystemDefault()
                 val now = Clock.System.now()
                 val lastUser = conversation.messageNodes
                     .lastOrNull { it.currentMessage.role == MessageRole.USER }?.currentMessage
                 val lastSpeaker = conversation.messageNodes
                     .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }?.currentMessage
+                val usage = if (assistant.proactiveIncludeUsage) loadProactiveUsage(context) else null
                 val instruction = buildProactiveInstruction(
                     now = ZonedDateTime.now(),
                     minutesSinceUserMessage = lastUser
                         ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
                     minutesSinceAssistantMessage = lastSpeaker
                         ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
+                    usage = usage,
                 )
 
+                val startedAt = TimeSource.Monotonic.markNow()
                 val reply = requestFactory.generateProactiveMessage(
                     turn = turn,
-                    messages = conversation.currentMessages,
+                    messages = contextMessages,
                     instruction = instruction,
                 )
-                val text = reply.proactiveReplyOrNull() ?: return@withLoadedSession false
+                val elapsed = startedAt.elapsedNow()
+                val spoken = reply.proactiveReplyOrNull() ?: return@withLoadedSession false
+                val text = spoken.proactiveText()
+                // 和正常回复长一样：模型名、用量、耗时、思考链都要带上，否则界面只剩一个光秃秃的气泡
+                val proactiveMessage = spoken.copy(
+                    isProactive = true,
+                    modelId = spoken.modelId ?: turn.model.id,
+                    lastUsage = spoken.usage,
+                    generationTimeMs = elapsed.inWholeMilliseconds,
+                    stepCount = 1,
+                    finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
+                )
 
                 // 生成期间用户可能发了消息：最后一条不是原来那条就丢掉，别插到别人后面
                 val lastNodeId = conversation.messageNodes.lastOrNull()?.id
@@ -984,11 +1010,7 @@ class ChatService(
                         null
                     } else {
                         latest.copy(
-                            messageNodes = latest.messageNodes + UIMessage(
-                                role = MessageRole.ASSISTANT,
-                                parts = listOf(UIMessagePart.Text(text)),
-                                isProactive = true,
-                            ).toMessageNode(),
+                            messageNodes = latest.messageNodes + proactiveMessage.toMessageNode(),
                             // 会话列表按 updateAt 排序，不刷新的话这条消息不会把它顶上去
                             updateAt = java.time.Instant.now(),
                         )

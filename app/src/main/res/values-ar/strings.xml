@@ -1796,4 +1796,10 @@
   <string name="proactive_notification_channel">رسائل تلقائية</string>
   <string name="stats_page_source_proactive">تلقائي</string>
   <string name="assistant_detail_proactive_desc">يدعها تبدأ الحديث من تلقاء نفسها</string>
+  <string name="proactive_restricted_title">النشاط في الخلفية مقيّد</string>
+  <string name="proactive_restricted_desc">لن تُرسل الرسائل التلقائية. اضغط للسماح بالنشاط في الخلفية من إعدادات النظام</string>
+  <string name="proactive_usage_title">إرفاق استخدام التطبيقات</string>
+  <string name="proactive_usage_desc">يُخبر النموذج بما كنت تستخدمه مؤخرًا. يتطلب إذن الوصول إلى الاستخدام، ويُتخطى تلقائيًا بدونه</string>
+  <string name="setting_provider_cache_discount">خصم ذاكرة التخزين المؤقت</string>
+  <string name="setting_provider_cache_discount_desc">تفرض الواجهات الرسمية عند إصابة الذاكرة عادةً 1/10 إلى 1/50 من سعر الإدخال. عند إيقافها تُرسل الرسائل التلقائية آخر بضع جولات فقط، وهو أنسب للوسطاء الذين يحسبون حسب الاستخدام</string>
 </resources>

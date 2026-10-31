@@ -1819,4 +1819,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="proactive_notification_channel">主动消息</string>
   <string name="stats_page_source_proactive">主动消息</string>
   <string name="assistant_detail_proactive_desc">每隔一段时间让它自己开口</string>
+  <string name="proactive_restricted_title">系统限制了后台运行</string>
+  <string name="proactive_restricted_desc">主动消息不会触发。点这里到系统设置里允许后台活动</string>
+  <string name="proactive_usage_title">附带应用使用情况</string>
+  <string name="proactive_usage_desc">让模型知道你最近在用什么。需要「使用情况访问」权限，没授权就自动跳过</string>
+  <string name="setting_provider_cache_discount">缓存命中折扣</string>
+  <string name="setting_provider_cache_discount_desc">官网的命中价通常只要未命中的 1/10~1/50。关掉后主动消息只发最近几轮，适合按量计费的中转站</string>
 </resources>

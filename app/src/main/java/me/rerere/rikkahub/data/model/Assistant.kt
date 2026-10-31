@@ -59,6 +59,7 @@ data class Assistant(
     val proactiveIntervalMaxMinutes: Int = 30, // 触发间隔上限（分钟），每次触发后在区间里随机
     val proactiveDndStart: String = "23:00", // 免打扰开始，HH:mm
     val proactiveDndEnd: String = "08:00", // 免打扰结束，HH:mm
+    val proactiveIncludeUsage: Boolean = true, // 主动消息是否附带今日应用使用情况
 )
 
 @Serializable

@@ -1812,4 +1812,10 @@
   <string name="proactive_notification_channel">主動訊息</string>
   <string name="stats_page_source_proactive">主動訊息</string>
   <string name="assistant_detail_proactive_desc">每隔一段時間讓它自己開口</string>
+  <string name="proactive_restricted_title">系統限制了背景執行</string>
+  <string name="proactive_restricted_desc">主動訊息不會觸發。點這裡到系統設定裡允許背景活動</string>
+  <string name="proactive_usage_title">附帶應用程式使用情況</string>
+  <string name="proactive_usage_desc">讓模型知道你最近在用什麼。需要「使用情況存取」權限，沒授權就自動跳過</string>
+  <string name="setting_provider_cache_discount">快取命中折扣</string>
+  <string name="setting_provider_cache_discount_desc">官網的命中價通常只要未命中的 1/10~1/50。關掉後主動訊息只送最近幾輪，適合按量計費的中轉站</string>
 </resources>

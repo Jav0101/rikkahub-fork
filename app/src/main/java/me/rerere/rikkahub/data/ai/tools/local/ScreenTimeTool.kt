@@ -186,7 +186,7 @@ private const val LOOKBACK_MS = 12L * 60 * 60 * 1000
     "DEPRECATION", // MOVE_TO_FOREGROUND/BACKGROUND 与 API29 的 ACTIVITY_RESUMED/PAUSED 值相同, 兼容 minSdk 26
     "NewApi" // SCREEN_NON_INTERACTIVE 是编译期常量, 低版本设备不会产生该事件, 引用安全
 )
-private fun computeForegroundTime(
+internal fun computeForegroundTime(
     usageStatsManager: UsageStatsManager,
     startMs: Long,
     endMs: Long,
@@ -246,7 +246,7 @@ private fun computeForegroundTime(
  * 解析设备上所有桌面(HOME)应用的包名, 用于在屏幕使用时间里排除 launcher.
  * 查询所有响应 HOME intent 的 Activity, 覆盖默认及其他已安装的桌面应用.
  */
-private fun resolveLauncherPackages(pm: PackageManager): Set<String> {
+internal fun resolveLauncherPackages(pm: PackageManager): Set<String> {
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     return runCatching {
         pm.queryIntentActivities(intent, 0)
@@ -255,7 +255,7 @@ private fun resolveLauncherPackages(pm: PackageManager): Set<String> {
     }.getOrDefault(emptySet())
 }
 
-private fun resolveAppName(pm: PackageManager, packageName: String): String {
+internal fun resolveAppName(pm: PackageManager, packageName: String): String {
     return runCatching {
         pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
     }.getOrDefault(packageName)
