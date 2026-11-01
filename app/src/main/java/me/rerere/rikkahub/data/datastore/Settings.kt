@@ -51,6 +51,8 @@ data class Settings(
     val translateThinkingBudget: Int = 0,
     // 翻译页的目标语言，存 BCP 47 语言标签
     val translateTargetLanguage: String = "zh-CN",
+    // 思考链自动翻译：非中文的推理用翻译模型翻一遍，消息里可以切回原文
+    val autoTranslateReasoning: Boolean = true,
     val enableSuggestion: Boolean = true,
     val suggestionPrompt: String = DEFAULT_SUGGESTION_PROMPT,
     val ocrModelId: Uuid = Uuid.random(),

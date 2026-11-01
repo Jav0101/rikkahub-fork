@@ -118,6 +118,8 @@ sealed class UIMessagePart {
         val finishedAt: Instant? = Clock.System.now(),
         override var metadata: JsonObject? = null,
         val reasoningType: ReasoningType = ReasoningType.REASONING_TEXT,
+        /** 自动翻译后的正文；null 表示没翻或不需要翻。原文始终留在 [reasoning] 里 */
+        val translation: String? = null,
     ) : UIMessagePart()
 
     @Deprecated("Deprecated")

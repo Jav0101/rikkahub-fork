@@ -254,6 +254,14 @@ private fun ModelSettingsPage(settings: Settings, vm: SettingVM, contentPadding:
                     iconContainerColor = containerColor,
                     iconContentColor = contentColor,
                 )
+                switchItem(
+                    checked = settings.autoTranslateReasoning,
+                    onCheckedChange = {
+                        vm.updateSettings { latest -> latest.copy(autoTranslateReasoning = it) }
+                    },
+                    headlineContent = { Text(stringResource(R.string.setting_model_page_auto_translate_reasoning)) },
+                    supportingContent = { Text(stringResource(R.string.setting_model_page_auto_translate_reasoning_desc)) },
+                )
                 modelItem(
                     icon = HugeIcons.ScanText,
                     title = R.string.setting_model_page_ocr_model,

@@ -122,6 +122,20 @@ class MemoryRepositoryTest {
     }
 
     @Test
+    fun `diary blocks and the recall index keep the large limit`() = runBlocking {
+        // 压缩摘要可能很长：超过主题文件的 4KB，但远小于 48KB
+        val long = "字".repeat(3000) // ≈9KB
+
+        val block = repository.writeFile(assistant, "/diary/2026-11-01-183000.md", long)
+        val legacyDiary = repository.writeFile(assistant, "/diary/2026-11-01.md", long)
+        val recall = repository.writeFile(assistant, "/recall.md", long)
+
+        assertTrue(block is MemoryWriteResult.Success)
+        assertTrue(legacyDiary is MemoryWriteResult.Success)
+        assertTrue(recall is MemoryWriteResult.Success)
+    }
+
+    @Test
     fun `an oversized file can shrink but not grow`() = runBlocking {
         // 迁移直接写库，不经过大小检查
         val lines = List(MemoryFile.MAX_BYTES / 1000 + 10) { "- [stated] Fact $it ${"x".repeat(1000)}\n" }

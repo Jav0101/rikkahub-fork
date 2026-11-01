@@ -7,7 +7,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -123,6 +128,7 @@ private fun rememberReasoningState(reasoning: UIMessagePart.Reasoning): Pair<Rea
 @Composable
 private fun ReasoningContent(
     reasoning: UIMessagePart.Reasoning,
+    showTranslation: Boolean,
     assistant: Assistant?,
     expandState: ReasoningCardState,
     scrollState: ScrollState,
@@ -171,9 +177,10 @@ private fun ReasoningContent(
                 }
             }
     ) {
+        val displayed = if (showTranslation) reasoning.translation ?: reasoning.reasoning else reasoning.reasoning
         val reasoningContent = @Composable {
             MarkdownBlock(
-                content = reasoning.reasoning.replaceRegexes(
+                content = displayed.replaceRegexes(
                     assistant = assistant,
                     scope = AssistantAffectScope.ASSISTANT,
                     visual = true,
@@ -206,6 +213,8 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
     val thinkingTitle = reasoning.reasoning.extractThinkingTitle()
     val showThinkingTitle = loading && thinkingTitle != null
     val chatFontFamily = LocalTextStyle.current.fontFamily
+    // 默认看译文；只有翻译成功过才给切换入口
+    var showTranslation by remember(reasoning.createdAt) { mutableStateOf(true) }
 
     ControlledChainOfThoughtStep(
         expanded = state.expandState == ReasoningCardState.Expanded,
@@ -234,13 +243,39 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
             }
         },
         extra = {
-            if (showThinkingTitle && state.duration > 0.seconds) {
-                Text(
-                    text = state.duration.toString(DurationUnit.SECONDS, 1),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = chatFontFamily),
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.shimmer(isLoading = loading),
-                )
+            val showDuration = showThinkingTitle && state.duration > 0.seconds
+            val showToggle = !loading && reasoning.translation != null
+            if (showDuration || showToggle) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showDuration) {
+                        Text(
+                            text = state.duration.toString(DurationUnit.SECONDS, 1),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = chatFontFamily),
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.shimmer(isLoading = loading),
+                        )
+                    }
+                    if (showToggle) {
+                        Text(
+                            text = stringResource(
+                                if (showTranslation) {
+                                    R.string.reasoning_translation_show_original
+                                } else {
+                                    R.string.reasoning_translation_show_translation
+                                }
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = chatFontFamily),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { showTranslation = !showTranslation }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
         },
         collapsedAdaptiveWidth = collapsedAdaptiveWidth,
@@ -248,6 +283,7 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
         content = {
             ReasoningContent(
                 reasoning = reasoning,
+                showTranslation = showTranslation,
                 assistant = assistant,
                 expandState = state.expandState,
                 scrollState = state.scrollState,

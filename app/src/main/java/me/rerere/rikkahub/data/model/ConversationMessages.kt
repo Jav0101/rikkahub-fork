@@ -51,6 +51,23 @@ internal fun Conversation.withTranslation(messageId: Uuid, translation: String?)
     return upsertMessage(node.id, node.messages.first { it.id == messageId }.copy(translation = translation))
 }
 
+/**
+ * 给某条消息里第 [partIndex] 个思考段设置译文。
+ *
+ * 只改这一个 part，其余内容原样保留；下标对不上思考段、或消息已经不存在时原样返回。
+ */
+internal fun Conversation.withReasoningTranslation(
+    messageId: Uuid,
+    partIndex: Int,
+    translation: String,
+): Conversation {
+    val node = getMessageNodeByMessageId(messageId) ?: return this
+    val message = node.messages.first { it.id == messageId }
+    val reasoning = message.parts.getOrNull(partIndex) as? UIMessagePart.Reasoning ?: return this
+    val parts = message.parts.toMutableList().apply { this[partIndex] = reasoning.copy(translation = translation) }
+    return upsertMessage(node.id, message.copy(parts = parts))
+}
+
 /** 切换节点选中的分支，调用方负责校验节点和下标 */
 internal fun Conversation.selectBranch(nodeId: Uuid, selectIndex: Int): Conversation = copy(
     messageNodes = messageNodes.map { node ->

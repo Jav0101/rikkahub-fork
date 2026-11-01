@@ -748,6 +748,8 @@
   <string name="setting_model_page_title_model_desc">用於總結對話標題的模型。未設置時使用快速模型</string>
   <string name="setting_model_page_translate_model">翻譯模型</string>
   <string name="setting_model_page_translate_model_desc">用於翻譯功能的模型</string>
+  <string name="setting_model_page_auto_translate_reasoning">自動翻譯思考過程</string>
+  <string name="setting_model_page_auto_translate_reasoning_desc">非中文的思考過程會用翻譯模型翻成中文，單則訊息裡可以切回原文。</string>
   <string name="setting_model_page_translate_prompt_vars">變數: 原始文字: {source_text}, 目標語言: {target_lang}</string>
   <string name="setting_page_about">關於</string>
   <string name="setting_page_about_desc">關於本APP</string>
@@ -1053,6 +1055,8 @@
   <string name="translation_clear">清空翻譯</string>
   <string name="translation_language_selection_title">選擇翻譯語言</string>
   <string name="translation_text">譯文</string>
+  <string name="reasoning_translation_show_original">看原文</string>
+  <string name="reasoning_translation_show_translation">看譯文</string>
   <string name="translator_page_cancel">取消</string>
   <string name="translator_page_input_placeholder">請輸入要翻譯的文字...</string>
   <string name="translator_page_result_placeholder">翻譯結果將顯示在這裡</string>

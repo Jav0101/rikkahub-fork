@@ -156,13 +156,13 @@ fun List<MemoryBlock>.pendingBlocks(): List<MemoryBlock> =
     filter { it.isPending }.sortedBy { it.fromMs ?: 0L }
 
 /**
- * 一次注入的预算：约 1000 token。
+ * 一次注入的预算：约 2500 token。
  * 中文约 1.5 字/token，英文和符号约 4 字符/token。
  *
  * 这是**整个注入窗口**的上限，不是某个分类的。待整理的块先无条件占位，剩下的才给已整理
  * 的历史锚点；待整理自己就超过它时，这个上限自动失效（见 [blocksToInject]）。
  */
-internal const val BLOCK_INJECT_BUDGET_TOKENS = 1000
+internal const val BLOCK_INJECT_BUDGET_TOKENS = 2500
 
 /** 块被截断时插在中间的一句过渡；用摘要本身的语气，读起来像日记里的一段过渡而不是机器的省略号 */
 internal const val BLOCK_OMITTED_NOTE = "后来还发生了一些事情，不过有些模糊了。"

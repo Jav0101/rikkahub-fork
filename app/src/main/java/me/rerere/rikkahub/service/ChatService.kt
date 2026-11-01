@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,6 +51,7 @@ import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.loadProactiveUsage
+import me.rerere.rikkahub.data.ai.shouldAutoTranslateReasoning
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
@@ -84,6 +86,7 @@ import me.rerere.rikkahub.data.model.toMessageNode
 import me.rerere.rikkahub.data.model.withAssistantUpdate
 import me.rerere.rikkahub.data.model.withNodeFavorite
 import me.rerere.rikkahub.data.model.withToolApproval
+import me.rerere.rikkahub.data.model.withReasoningTranslation
 import me.rerere.rikkahub.data.model.withTranslation
 import me.rerere.rikkahub.data.model.withoutConversationFields
 import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
@@ -699,6 +702,8 @@ class ChatService(
                 sessionManager.launchWithSession(conversationId) { generateTitle(conversationId) }
                 sessionManager.launchWithSession(conversationId) { generateSuggestion(conversationId) }
                 if (turn.assistant.enableMemory) memoryConsolidationScheduler.onTurnFinished(session.state.value)
+                // 思考链翻译要发网络请求，不阻塞这一轮结束；翻完直接更新消息并落库
+                sessionManager.launchWithSession(conversationId) { active -> translateReasoning(active, replyNodeId) }
             }
             return TurnResult.Finished(reason)
         } catch (e: CancellationException) {
@@ -723,6 +728,37 @@ class ChatService(
             Logging.log(TAG, e.stackTraceToString())
             return TurnResult.Failed
         }
+    }
+
+    /**
+     * 思考链自动翻译：把刚生成的回复里还没翻过的非中文思考段翻成目标语言。
+     *
+     * 放在生成结束之后：思考是流式的，边生成边翻会把半句话翻好几遍，白花请求；
+     * 翻译结果要落库，也必须等消息定稿。失败只记日志，界面照旧显示原文。
+     */
+    private suspend fun translateReasoning(session: ConversationSession, messageId: Uuid) {
+        val settings = settingsStore.awaitLoaded()
+        if (!settings.autoTranslateReasoning) return
+        // 只服务中文目标；把英文思考翻成英文没有意义
+        if (!settings.translateTargetLanguage.startsWith("zh", ignoreCase = true)) return
+        val target = Locale.forLanguageTag(settings.translateTargetLanguage)
+        val message = session.state.value.currentMessages.firstOrNull { it.id == messageId } ?: return
+
+        var changed = false
+        message.parts.forEachIndexed { index, part ->
+            if (part !is UIMessagePart.Reasoning) return@forEachIndexed
+            if (part.finishedAt == null || part.translation != null) return@forEachIndexed
+            if (!shouldAutoTranslateReasoning(part.reasoning, settings.translateTargetLanguage)) return@forEachIndexed
+            val translated = runCatching {
+                translationHandler.translateText(settings, part.reasoning, target).last()
+            }.onFailure {
+                Log.w(TAG, "translate reasoning failed", it)
+            }.getOrNull()?.trim().orEmpty()
+            if (translated.isEmpty() || translated == part.reasoning.trim()) return@forEachIndexed
+            session.update { it.withReasoningTranslation(messageId, index, translated) }
+            changed = true
+        }
+        if (changed) session.flush()
     }
 
     // 模型不支持工具调用时，搜索和 MCP 工具都不会生效，提醒一下

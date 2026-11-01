@@ -803,6 +803,8 @@
   <string name="setting_model_page_title_model_desc">Model used to summarize conversation titles. If not set, uses the fast model</string>
   <string name="setting_model_page_translate_model">Translation Model</string>
   <string name="setting_model_page_translate_model_desc">The model used for translation features</string>
+  <string name="setting_model_page_auto_translate_reasoning">Auto-translate reasoning</string>
+  <string name="setting_model_page_auto_translate_reasoning_desc">Translates non-Chinese reasoning with the translation model. You can switch back to the original in any message.</string>
   <string name="setting_model_page_translate_prompt_vars">Variables: Source text: {source_text}, Target language: {target_lang}</string>
   <string name="setting_page_about">About</string>
   <string name="setting_page_about_desc">About this app</string>
@@ -1136,6 +1138,8 @@
   <string name="translation_clear">Clear Translation</string>
   <string name="translation_language_selection_title">Select Translation Language</string>
   <string name="translation_text">Translation</string>
+  <string name="reasoning_translation_show_original">See original</string>
+  <string name="reasoning_translation_show_translation">See translation</string>
   <string name="translator_page_cancel">Cancel</string>
   <string name="translator_page_input_placeholder">Enter text to translate...</string>
   <string name="translator_page_result_placeholder">Translation result will be shown here</string>

@@ -792,6 +792,8 @@
   <string name="setting_model_page_title_model_desc">用于总结对话标题的模型。未设置时使用快速模型</string>
   <string name="setting_model_page_translate_model">翻译模型</string>
   <string name="setting_model_page_translate_model_desc">用于翻译功能的模型</string>
+  <string name="setting_model_page_auto_translate_reasoning">自动翻译思考过程</string>
+  <string name="setting_model_page_auto_translate_reasoning_desc">非中文的思考过程会用翻译模型翻成中文，单条消息里可以切回原文。</string>
   <string name="setting_model_page_translate_prompt_vars">变量: 原始文本: {source_text}, 目标语言: {target_lang}</string>
   <string name="setting_page_about">关于</string>
   <string name="setting_page_about_desc">关于本APP</string>
@@ -1102,6 +1104,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="translation_clear">清空翻译</string>
   <string name="translation_language_selection_title">选择翻译语言</string>
   <string name="translation_text">译文</string>
+  <string name="reasoning_translation_show_original">看原文</string>
+  <string name="reasoning_translation_show_translation">看译文</string>
   <string name="translator_page_cancel">取消</string>
   <string name="translator_page_input_placeholder">请输入要翻译的文本...</string>
   <string name="translator_page_result_placeholder">翻译结果将显示在这里</string>

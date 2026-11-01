@@ -123,6 +123,7 @@ class SettingsStore internal constructor(
         val TRANSLATION_PROMPT = stringPreferencesKey("translation_prompt")
         val TRANSLATE_THINKING_BUDGET = intPreferencesKey("translate_thinking_budget")
         val TRANSLATE_TARGET_LANGUAGE = stringPreferencesKey("translate_target_language")
+        val AUTO_TRANSLATE_REASONING = booleanPreferencesKey("auto_translate_reasoning")
         val SUGGESTION_PROMPT = stringPreferencesKey("suggestion_prompt")
         val OCR_MODEL = stringPreferencesKey("ocr_model")
         val OCR_PROMPT = stringPreferencesKey("ocr_prompt")
