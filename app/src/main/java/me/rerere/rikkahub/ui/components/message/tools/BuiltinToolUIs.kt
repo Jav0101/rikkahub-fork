@@ -95,8 +95,7 @@ import java.time.format.DateTimeFormatter
  */
 class MemoryFileToolUI(override val toolName: String) : ToolUIRenderer {
     override fun icon(context: ToolUIContext): ImageVector = when (toolName) {
-        MemoryToolNames.READ, MemoryToolNames.LIST -> HugeIcons.Book02
-        MemoryToolNames.DELETE -> HugeIcons.Eraser
+        MemoryToolNames.READ -> HugeIcons.Book02
         else -> HugeIcons.QuillWrite01
     }
 
@@ -118,9 +117,9 @@ class MemoryFileToolUI(override val toolName: String) : ToolUIRenderer {
     override fun Summary(context: ToolUIContext) {
         val navController = LocalNavController.current
         val paths = paths(context)
-        // 参数还在生成时路径可能不完整; 删掉的文件没有详情可看
+        // 参数还在生成时路径可能不完整
         val memoryId = context.assistant?.memoryId
-            ?.takeIf { !context.loading && toolName != MemoryToolNames.DELETE }
+            ?.takeIf { !context.loading }
         Column {
             paths.take(MAX_SUMMARY_PATHS).fastForEach { path ->
                 Row(
@@ -171,8 +170,6 @@ class MemoryFileToolUI(override val toolName: String) : ToolUIRenderer {
             MemoryToolNames.WRITE,
             MemoryToolNames.STR_REPLACE,
             MemoryToolNames.APPEND,
-            MemoryToolNames.DELETE,
-            MemoryToolNames.LIST,
         ).map(::MemoryFileToolUI)
     }
 }
@@ -181,7 +178,6 @@ class MemoryFileToolUI(override val toolName: String) : ToolUIRenderer {
 @Composable
 internal fun memoryToolTitle(toolName: String, arguments: JsonElement?): String? = when (toolName) {
     MemoryToolNames.READ -> stringResource(R.string.chat_message_tool_read_memory)
-    MemoryToolNames.LIST -> stringResource(R.string.chat_message_tool_list_memory)
     MemoryToolNames.WRITE -> if (arguments.getStringContent("if_version") == MemoryRepository.NEW_FILE_VERSION) {
         stringResource(R.string.chat_message_tool_create_memory)
     } else {
@@ -189,7 +185,6 @@ internal fun memoryToolTitle(toolName: String, arguments: JsonElement?): String?
     }
 
     MemoryToolNames.STR_REPLACE, MemoryToolNames.APPEND -> stringResource(R.string.chat_message_tool_edit_memory)
-    MemoryToolNames.DELETE -> stringResource(R.string.chat_message_tool_delete_memory)
     else -> null
 }
 

@@ -20,7 +20,6 @@ import me.rerere.rikkahub.data.ai.RECALL_PATH
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
-import java.time.Instant
 import java.time.LocalDate
 
 object MemoryToolNames {
@@ -28,11 +27,9 @@ object MemoryToolNames {
     const val WRITE = "memory_write"
     const val STR_REPLACE = "memory_str_replace"
     const val APPEND = "memory_append"
-    const val DELETE = "memory_delete"
-    const val LIST = "memory_list"
 
     /** 会改动记忆库的工具 */
-    val WRITES = setOf(WRITE, STR_REPLACE, APPEND, DELETE)
+    val WRITES = setOf(WRITE, STR_REPLACE, APPEND)
 }
 
 private const val MAX_READ_PATHS = 20
@@ -196,8 +193,14 @@ fun buildMemoryTools(
                     put(
                         "if_version",
                         stringSchema(
-                            "Optional. Pass an empty string to skip the version check (the recall index is " +
-                                "appended without reading); otherwise the version returned by the most recent read or write"
+                            // 主对话写不了 recall，描述里也不提这个名字，免得它照着描述去试
+                            if (allowRecallWrite) {
+                                "Optional. Pass an empty string to skip the version check (the recall index is " +
+                                    "appended without reading); otherwise the version returned by the most recent read or write"
+                            } else {
+                                "Optional. Pass an empty string to skip the version check; otherwise the " +
+                                    "version returned by the most recent read or write"
+                            }
                         )
                     )
                 },
@@ -234,56 +237,6 @@ fun buildMemoryTools(
             }
             notifyRecallWrite(path, result, onRecallWrite)
             result.toToolOutput(path)
-        }
-    ),
-    Tool(
-        name = MemoryToolNames.DELETE,
-        description = "Delete an entire memory file. Only use when the user explicitly asks to forget a whole topic.",
-        parameters = {
-            InputSchema.Obj(
-                properties = buildJsonObject {
-                    put("path", stringSchema("Path of the file"))
-                    put("if_version", stringSchema(IF_VERSION_DESCRIPTION))
-                },
-                required = listOf("path", "if_version")
-            )
-        },
-        execute = toolBody@{ args ->
-            val path = args.string("path")
-            recallRefusal(path, allowAppend = true, isAppend = false)?.let { return@toolBody MemoryWriteResult.Rejected(it).toToolOutput(path) }
-            val result = repository.deleteFile(assistantId, path, args.string("if_version"))
-            notifyRecallWrite(path, result, onRecallWrite)
-            result.toToolOutput(path)
-        }
-    ),
-    Tool(
-        name = MemoryToolNames.LIST,
-        description = "List memory files (path, size, update time), optionally filtered by path prefix.",
-        parameters = {
-            InputSchema.Obj(
-                properties = buildJsonObject {
-                    put("path_prefix", stringSchema("Only list files whose path starts with this, e.g. /people/"))
-                }
-            )
-        },
-        execute = toolBody@{ args ->
-            val prefix = (args.jsonObject["path_prefix"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            // /recall.md 是只追加的召回索引：不进 memory_listing，模型也不需要读它。
-            // 文件还在库里，只是不通过工具暴露，免得列出来引诱模型去读。
-            // 日记同理：它由压缩写入、由后台整理整段消费
-            val files = repository.getFiles(assistantId)
-                .filter { it.path.startsWith(prefix) && !isRecall(it.path) && !it.isDiary }
-            toolOutput {
-                put("files", buildJsonArray {
-                    files.forEach { file ->
-                        add(buildJsonObject {
-                            put("path", file.path)
-                            put("size", file.content.toByteArray().size)
-                            put("updated_at", Instant.ofEpochMilli(file.updatedAt).toString())
-                        })
-                    }
-                })
-            }
         }
     ),
 )

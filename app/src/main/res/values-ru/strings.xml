@@ -1804,4 +1804,9 @@
   <string name="proactive_usage_desc">Сообщает модели, чем вы пользовались. Нужно разрешение на доступ к статистике, без него данные пропускаются</string>
   <string name="setting_provider_cache_discount">Скидка на кэш промпта</string>
   <string name="setting_provider_cache_discount_desc">Официальные API при попадании в кэш берут обычно 1/10–1/50 от цены входа. Если выключить, инициативные сообщения будут отправлять только последние несколько ходов — подходит для шлюзов с оплатой по токенам</string>
+  <string name="assistant_page_memory_injection_pending">%1$d в очереди</string>
+  <string name="assistant_page_memory_injection_digested">%1$d обработано</string>
+  <string name="assistant_page_memory_diary_expand">Показать ещё %1$d</string>
+  <string name="assistant_page_memory_diary_collapse">Свернуть остальные</string>
+  <string name="assistant_page_memory_injected_tag">В контексте</string>
 </resources>

@@ -14,11 +14,13 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildRecallReminder
+import me.rerere.rikkahub.data.ai.prompts.buildRecentChatsPrompt
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
@@ -215,7 +217,7 @@ class ChatRequestFactory(
         turn: ChatTurnContext,
         messages: List<UIMessage>,
         instruction: String,
-    ): UIMessage {
+    ): TextGenerationResult {
         val (requestMessages, params) = buildStep(turn, messages)
         return withRetry(
             policy = turn.settings.retryPolicy(),
@@ -232,7 +234,7 @@ class ChatRequestFactory(
                 params = params.copy(
                     maxTokens = minOf(params.maxTokens ?: PROACTIVE_MAX_TOKENS, PROACTIVE_MAX_TOKENS),
                 ),
-            ).message
+            )
         }
     }
 
@@ -264,6 +266,11 @@ class ChatRequestFactory(
                 if (assistant.enableMemory) {
                     appendLine()
                     append(buildMemoryPrompt(turn.memories))
+                }
+                // 参考最近对话：工具在开关打开时才挂上，说明也跟着一起进；关掉时两者都不出现
+                if (assistant.enableRecentChatsReference) {
+                    appendLine()
+                    append(buildRecentChatsPrompt())
                 }
             }
             if (system.isNotBlank()) {

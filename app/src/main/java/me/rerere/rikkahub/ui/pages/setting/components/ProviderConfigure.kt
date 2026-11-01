@@ -109,13 +109,6 @@ fun ProviderConfigure(
                 onCheckedChange = { onEdit(provider.copyProvider(enabled = it)) },
                 headlineContent = { Text(stringResource(R.string.setting_provider_page_enable)) },
             )
-            // 决定主动消息发多长的上下文：有缓存折扣就发完整历史吃命中，没有就只发最近几轮
-            switchItem(
-                checked = provider.cacheHitDiscount,
-                onCheckedChange = { onEdit(provider.copyProvider(cacheHitDiscount = it)) },
-                headlineContent = { Text(stringResource(R.string.setting_provider_cache_discount)) },
-                supportingContent = { Text(stringResource(R.string.setting_provider_cache_discount_desc)) },
-            )
         }
 
         when (provider) {

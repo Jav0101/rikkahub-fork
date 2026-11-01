@@ -1572,8 +1572,13 @@
   <string name="assistant_page_memory_dream_pending">待整理的壓縮塊：%d 塊</string>
   <string name="assistant_page_memory_dream_hint">壓縮後的對話會在背景整理成記憶</string>
   <string name="assistant_page_memory_injection_title">注入上下文</string>
-  <string name="assistant_page_memory_injection">%1$d 塊 · %2$s · 約 %3$d token</string>
+  <string name="assistant_page_memory_injection">%1$s · %2$s · 約 %3$d token</string>
   <string name="assistant_page_memory_injection_empty">沒有可注入的塊</string>
+  <string name="assistant_page_memory_injection_pending">待整理 %1$d 塊</string>
+  <string name="assistant_page_memory_injection_digested">已整理 %1$d 塊</string>
+  <string name="assistant_page_memory_diary_expand">展開其餘 %1$d 塊</string>
+  <string name="assistant_page_memory_diary_collapse">收合未注入的塊</string>
+  <string name="assistant_page_memory_injected_tag">注入中</string>
   <string name="assistant_page_memory_dream_no_backlog">沒有待整理的壓縮塊</string>
   <string name="assistant_page_memory_dream_failed">做夢失敗：%s</string>
   <string name="assistant_page_memory_dream_no_changes">沒有新內容可記住</string>

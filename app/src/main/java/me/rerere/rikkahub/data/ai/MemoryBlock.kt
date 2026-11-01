@@ -156,10 +156,11 @@ fun List<MemoryBlock>.pendingBlocks(): List<MemoryBlock> =
     filter { it.isPending }.sortedBy { it.fromMs ?: 0L }
 
 /**
- * 已整理的历史锚点一次能占多少预算：约 1000 token。
+ * 一次注入的预算：约 1000 token。
  * 中文约 1.5 字/token，英文和符号约 4 字符/token。
  *
- * 只约束已整理的块——待整理的块不占预算，见 [blocksToInject]。
+ * 这是**整个注入窗口**的上限，不是某个分类的。待整理的块先无条件占位，剩下的才给已整理
+ * 的历史锚点；待整理自己就超过它时，这个上限自动失效（见 [blocksToInject]）。
  */
 internal const val BLOCK_INJECT_BUDGET_TOKENS = 1000
 
@@ -187,7 +188,11 @@ data class InjectedBlock(
  * **待整理的块不占预算，无条件全给。** 它们还没被提炼成 recall 条目，一旦被预算挤出就直接
  * 从视野里消失——既不在上下文，也检索不到。数量取决于用户按了几次压缩，天然有界。
  *
- * 已整理的块从新到旧往剩下的预算里填：最近的先保证，装不下就停（不回填更旧的，
+ * 但待整理优先占位：先从预算里扣掉它们的总量，剩下的才留给已整理的历史锚点。
+ * 于是总注入 = `max(待整理总量, 预算)`——待整理自己就超过预算时，一块锚点都不进；
+ * 不到预算时，锚点最多把差值填满。没有这一层，两块加起来能到两倍预算。
+ *
+ * 已整理的部分从新到旧往剩下的预算里填：最近的先保证，装不下就停（不回填更旧的，
  * 免得叙事中间缺一段还接着讲）。只有「一块历史锚点都没有、最新一块自己就超预算」时才裁它——
  * 头尾各留一段，中间用一句过渡接上：开头是时间锚点和起因，结尾是这次对话结束时各自的状态，
  * 都丢了接不上话；中段事件靠 recall 补。
@@ -201,7 +206,8 @@ fun List<MemoryBlock>.blocksToInject(
     val digested = usable.filterNot { it.isPending }.sortedByDescending { it.name }
 
     val picked = mutableListOf<InjectedBlock>()
-    var left = budgetTokens
+    // 待整理先占位；它超过预算时这里被压到 0，下面第一块就装不下、直接 break
+    var left = (budgetTokens - pending.sumOf { estimateTokens(it.text) }).coerceAtLeast(0)
     for (block in digested) {
         val cost = estimateTokens(block.summary)
         when {

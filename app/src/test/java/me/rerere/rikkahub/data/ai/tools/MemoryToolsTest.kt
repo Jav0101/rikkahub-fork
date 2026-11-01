@@ -145,7 +145,6 @@ class MemoryToolsTest {
         val read = call(MemoryToolNames.READ) { put("path", buildJsonArray { add("/recall.md") }) }
         assertTrue(read.getValue("files").jsonArray.isEmpty())
         assertEquals(listOf("/recall.md"), read.getValue("not_found").jsonArray.map { it.jsonPrimitive.content })
-        assertFalse(call(MemoryToolNames.LIST) {}.toString().contains("/recall.md"))
     }
 
     @Test
@@ -175,19 +174,34 @@ class MemoryToolsTest {
     }
 
     @Test
-    fun `memory_delete removes the file and memory_list reflects it`() = runBlocking {
-        repository.writeFile("assistant", "/people/mom.md", "content")
-        repository.writeFile("assistant", "/topics/food.md", "content")
-        val version = repository.getFile("assistant", "/people/mom.md")!!.version
+    fun `the chat side's append description says nothing about the recall index`() {
+        val chatTools = buildMemoryTools(repository, "assistant", allowRecallWrite = false)
+            .associateBy { it.name }
+        val chatAppend = chatTools.getValue(MemoryToolNames.APPEND).parameters().toString()
+        val backgroundAppend = tools.getValue(MemoryToolNames.APPEND).parameters().toString()
 
-        val people = call(MemoryToolNames.LIST) { put("path_prefix", "/people/") }
-        assertEquals(listOf("/people/mom.md"), people.getValue("files").jsonArray.map { it.jsonObject.string("path") })
+        // 主对话写不了 recall，描述里连这个名字都不该出现
+        assertFalse(chatAppend.contains("recall", ignoreCase = true))
+        assertTrue(backgroundAppend.contains("recall", ignoreCase = true))
+    }
 
-        val deleted = call(MemoryToolNames.DELETE) {
-            put("path", "/people/mom.md")
-            put("if_version", version)
+    @Test
+    fun `topic files are capped well below the pinned files`() = runBlocking {
+        val big = "字".repeat(1500) // ≈4.5KB，超过主题文件上限，但远小于 48KB
+
+        val topic = call(MemoryToolNames.WRITE) {
+            put("path", "/topics/big.md")
+            put("content", big)
+            put("if_version", "new")
         }
-        assertEquals("true", deleted.string("deleted"))
-        assertFalse(call(MemoryToolNames.LIST) {}.toString().contains("/people/mom.md"))
+        val profile = call(MemoryToolNames.WRITE) {
+            put("path", "/profile.md")
+            put("content", big)
+            put("if_version", "new")
+        }
+
+        assertTrue(topic.string("error")!!.contains("4KB"))
+        assertTrue(topic.string("error")!!.contains("split"))
+        assertNull(profile["error"])
     }
 }

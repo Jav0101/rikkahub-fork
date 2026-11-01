@@ -4,6 +4,8 @@ import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.ArrowDown01
+import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Settings03
@@ -37,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -376,6 +379,12 @@ private fun MemoryFilesTab(
 ) {
     var pendingDeleteMemory by remember { mutableStateOf<MemoryFile?>(null) }
     val memoryGroups = remember(memories) { memories.groupByDirectory() }
+    // 这次请求真正会进上下文的块。日记分组默认只列它们，其余折叠——
+    // 二十几天的块全铺开能占好几屏，而平时要看的只有「现在说给她听的是什么」
+    val injectedPaths = remember(memories) {
+        memories.mapNotNull { MemoryBlock.parse(it) }.blocksToInject().map { it.block.path }.toSet()
+    }
+    var showAllDiary by rememberSaveable { mutableStateOf(false) }
 
     // 空列表不滚动，占位才能在剩余空间里居中
     if (memoryGroups.isEmpty()) {
@@ -427,12 +436,31 @@ private fun MemoryFilesTab(
         }
 
         memoryGroups.fastForEach { (directory, files) ->
+            val isDiary = directory == MemoryFile.DIARY_DIR
+            val injectedFiles = if (isDiary) files.filter { it.path in injectedPaths } else files
+            // 一块都没注入时不折叠：空分组比长列表更让人摸不着头脑
+            val canCollapse = isDiary && injectedFiles.isNotEmpty() && injectedFiles.size < files.size
+            val visible = if (canCollapse && !showAllDiary) injectedFiles else files
+
             CardGroup(
                 title = { Text(memorySectionTitle(directory)) },
             ) {
-                files.fastForEach { memory ->
+                visible.fastForEach { memory ->
+                    val injectedNow = isDiary && memory.path in injectedPaths
                     item(
                         onClick = { onOpenMemory(memory.path) },
+                        // 展开后注入中和未注入混在一起，得标一下才知道哪些正在上下文里
+                        overlineContent = if (canCollapse && showAllDiary && injectedNow) {
+                            {
+                                Text(
+                                    text = stringResource(R.string.assistant_page_memory_injected_tag),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         trailingContent = {
                             ItemActionMenu(
                                 actions = listOf(
@@ -470,6 +498,29 @@ private fun MemoryFilesTab(
                                     color = MaterialTheme.colorScheme.outline,
                                 )
                             }
+                        },
+                    )
+                }
+                if (canCollapse) {
+                    item(
+                        onClick = { showAllDiary = !showAllDiary },
+                        headlineContent = {
+                            Text(
+                                if (showAllDiary) {
+                                    stringResource(R.string.assistant_page_memory_diary_collapse)
+                                } else {
+                                    stringResource(
+                                        R.string.assistant_page_memory_diary_expand,
+                                        files.size - injectedFiles.size,
+                                    )
+                                }
+                            )
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = if (showAllDiary) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
+                                contentDescription = null,
+                            )
                         },
                     )
                 }
@@ -548,9 +599,20 @@ private fun injectionSummary(memories: List<MemoryFile>): String {
     if (injected.isEmpty()) return stringResource(R.string.assistant_page_memory_injection_empty)
     val dates = injected.map { it.block.date }.distinct().sorted()
         .joinToString("、") { "%02d-%02d".format(it.monthValue, it.dayOfMonth) }
+    // 两类分开数：预算被待整理吃满时，「已整理 0 块」是唯一能解释「怎么突然只剩这么点」的线索
+    val pending = injected.count { it.block.isPending }
+    val digested = injected.size - pending
+    val counts = listOfNotNull(
+        pending.takeIf { it > 0 }?.let {
+            stringResource(R.string.assistant_page_memory_injection_pending, it)
+        },
+        digested.takeIf { it > 0 }?.let {
+            stringResource(R.string.assistant_page_memory_injection_digested, it)
+        },
+    ).joinToString(" · ")
     return stringResource(
         R.string.assistant_page_memory_injection,
-        injected.size,
+        counts,
         dates,
         injected.sumOf { estimateTokens(it.text) },
     )

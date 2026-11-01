@@ -80,9 +80,34 @@ data class MemoryFile(
         const val PROFILE_PATH = "/profile.md"
         const val PREFERENCES_PATH = "/preferences.md"
 
-        /** 日记所在目录，一天一个文件，文件名就是日期 */
+        /** 日记所在目录；现在是压缩块，一天可以有多个文件 */
         const val DIARY_DIR = "/diary"
+
+        /** 常驻注入或系统专用的文件用这个上限；其余主题文件见 [limitBytesOf] */
         const val MAX_BYTES = 48 * 1024
+
+        /**
+         * 主题类文件的上限。正文目标 600 字（约 1.8KB），这里留一倍余量：
+         * 只拦单文件失控，不替代提示词里"超了就拆文件"的要求。
+         */
+        const val MAX_TOPIC_BYTES = 4 * 1024
+
+        // 与 data.ai.RECALL_PATH 相同的路径；data.model 不反向依赖 data.ai，这里留一份字面量
+        private const val RECALL_FILE = "/recall.md"
+
+        /**
+         * 这个路径适用的字节上限。
+         *
+         * profile、preferences 整篇注入，日记按预算注入，recall 不注入、每轮只检索几条：
+         * 这四个都由系统自己写，保持 48KB；用户世界里的主题文件收紧到 [MAX_TOPIC_BYTES]，
+         * 超了先让模型删，删完还长再拆成另一个文件。
+         */
+        fun limitBytesOf(path: String): Int = when {
+            path == PROFILE_PATH || path == PREFERENCES_PATH -> MAX_BYTES
+            path == RECALL_FILE || diaryDateOf(path) != null -> MAX_BYTES
+            else -> MAX_TOPIC_BYTES
+        }
+
         private const val MAX_PATH_LENGTH = 128
         private val blockSuffixRegex = Regex("""(-\d{1,6})+""")
 

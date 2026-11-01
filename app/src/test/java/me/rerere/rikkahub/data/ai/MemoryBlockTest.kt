@@ -137,7 +137,7 @@ class MemoryBlockTest {
     }
 
     @Test
-    fun `待整理的块不占预算，无条件全给`() {
+    fun `待整理的块自己就超预算，仍然全给`() {
         val big = "a".repeat(4000) // 约 1000 token，单块就吃满默认预算
         val blocks = listOf(
             block("2026-10-28-100000", "digested", at = "10:00", body = big),
@@ -170,16 +170,60 @@ class MemoryBlockTest {
     }
 
     @Test
-    fun `待整理的块不影响已整理块的召回排除`() {
-        val body = "a".repeat(400)
+    fun `待整理块先占预算，剩下的才给历史锚点`() {
+        // 待整理约 400、最新的已整理约 500：两块都进，总量 900 仍在预算内
         val blocks = listOf(
-            block("2026-10-29-100000", "digested", at = "10:00", body = body),
-            block("2026-10-29-150000", "pending", at = "15:00", body = body),
+            block("2026-10-28-100000", "digested", at = "10:00", body = "a".repeat(2000)),
+            block("2026-10-29-150000", "pending", at = "15:00", body = "a".repeat(1600)),
         ).mapNotNull { MemoryBlock.parse(it) }
 
-        // 那天两块都在上下文里（已整理的进预算，待整理的无条件进），排除召回是对的
+        val picked = blocks.blocksToInject(budgetTokens = 1000)
+
+        assertEquals(
+            listOf("2026-10-28-100000", "2026-10-29-150000"),
+            picked.map { it.block.name },
+        )
+        // 待整理 400 + 锚点 500，加起来没超预算
+        assertTrue(picked.sumOf { estimateTokens(it.text) } <= 1000)
+    }
+
+    @Test
+    fun `待整理块占掉大半预算时，历史锚点一块都不进`() {
+        // 待整理约 800、最新的已整理约 700：差值只剩 200，装不下一整块，结果只有 800
+        val blocks = listOf(
+            block("2026-10-28-100000", "digested", at = "10:00", body = "a".repeat(2800)),
+            block("2026-10-29-150000", "pending", at = "15:00", body = "a".repeat(3200)),
+        ).mapNotNull { MemoryBlock.parse(it) }
+
+        val picked = blocks.blocksToInject(budgetTokens = 1000)
+
+        assertEquals(listOf("2026-10-29-150000"), picked.map { it.block.name })
+        assertTrue(picked.none { it.truncated })
+    }
+
+    @Test
+    fun `待整理没用完预算时，已整理块照常进上下文并排除召回`() {
+        val blocks = listOf(
+            block("2026-10-29-100000", "digested", at = "10:00", body = "a".repeat(200)),
+            block("2026-10-29-150000", "pending", at = "15:00", body = "a".repeat(200)),
+        ).mapNotNull { MemoryBlock.parse(it) }
+
+        // 待整理占 50，预算还剩 50，锚点正好装得下
         val exclusion = blocks.recallExclusion(budgetTokens = 100)
         assertEquals(setOf("2026-10-29-100000"), exclusion.blocks)
         assertEquals(setOf(LocalDate.of(2026, 10, 29)), exclusion.days)
+    }
+
+    @Test
+    fun `待整理占满预算时，锚点不进上下文，那天也不排除召回`() {
+        val blocks = listOf(
+            block("2026-10-29-100000", "digested", at = "10:00", body = "a".repeat(400)),
+            block("2026-10-29-150000", "pending", at = "15:00", body = "a".repeat(400)),
+        ).mapNotNull { MemoryBlock.parse(it) }
+
+        // 待整理自己就吃满 100，锚点进不来：召回窗口必须跟着放开，否则那天的内容两头落空
+        val exclusion = blocks.recallExclusion(budgetTokens = 100)
+        assertTrue(exclusion.blocks.isEmpty())
+        assertTrue(exclusion.days.isEmpty())
     }
 }

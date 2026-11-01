@@ -1805,4 +1805,9 @@
   <string name="proactive_usage_desc">Teilt dem Modell mit, was du zuletzt benutzt hast. Benötigt die Berechtigung für Nutzungszugriff, sonst wird sie übersprungen</string>
   <string name="setting_provider_cache_discount">Prompt-Cache-Rabatt</string>
   <string name="setting_provider_cache_discount_desc">Offizielle APIs berechnen bei Cache-Treffern meist nur 1/10–1/50 des Eingabepreises. Deaktiviert senden proaktive Nachrichten nur die letzten Runden – passend für Relays mit Verbrauchsabrechnung</string>
+  <string name="assistant_page_memory_injection_pending">%1$d ausstehend</string>
+  <string name="assistant_page_memory_injection_digested">%1$d abgelegt</string>
+  <string name="assistant_page_memory_diary_expand">%1$d weitere anzeigen</string>
+  <string name="assistant_page_memory_diary_collapse">Rest ausblenden</string>
+  <string name="assistant_page_memory_injected_tag">Im Kontext</string>
 </resources>

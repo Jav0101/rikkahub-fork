@@ -24,9 +24,7 @@ import me.rerere.common.android.Logging
 import me.rerere.rikkahub.data.ai.prompts.MemoryConsolidationConversation
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationInput
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationPrompt
-import me.rerere.rikkahub.data.ai.tools.MemoryToolNames
 import me.rerere.rikkahub.data.ai.tools.buildMemoryTools
-import me.rerere.rikkahub.data.ai.tools.createMemoryConversationTools
 import me.rerere.rikkahub.data.ai.tools.dialogueMessages
 import me.rerere.rikkahub.data.ai.tools.memoryWritePath
 import me.rerere.rikkahub.data.datastore.Settings
@@ -193,8 +191,6 @@ class MemoryConsolidator(
                     files = files,
                     stampDate = LocalDate.now(),
                     blockName = null,
-                    fullReview = fullReview,
-                    assistantIds = assistantIds,
                     model = model,
                     providerSetting = providerSetting,
                     reasoningLevel = reasoningLevel,
@@ -209,8 +205,6 @@ class MemoryConsolidator(
                         files = files,
                         stampDate = unit.date,
                         blockName = unit.blockName,
-                        fullReview = fullReview && unit === units.first(),
-                        assistantIds = assistantIds,
                         model = model,
                         providerSetting = providerSetting,
                         reasoningLevel = reasoningLevel,
@@ -263,15 +257,12 @@ class MemoryConsolidator(
         files: List<MemoryFile>,
         stampDate: LocalDate,
         blockName: String?,
-        fullReview: Boolean,
-        assistantIds: Set<Uuid>,
         model: Model,
         providerSetting: ProviderSetting,
         reasoningLevel: ReasoningLevel,
         systemPrompt: String,
         settings: Settings,
     ): List<String> {
-        // 自动整理只增改；删文件只在用户手动要求清理整个记忆库时才允许。
         // recall 只由这里写：主对话那边传的是 allowRecallWrite = false。
         // 盖章日期跟着这一批对话走，不再用"整理跑起来的那天"。
         val tools = buildMemoryTools(
@@ -280,8 +271,7 @@ class MemoryConsolidator(
             allowRecallWrite = true,
             recallStampDate = stampDate,
             recallBlockName = blockName,
-        ).filter { fullReview || it.name != MemoryToolNames.DELETE } +
-            createMemoryConversationTools(conversationRepo, assistantIds)
+        )
         val params = backgroundTextGenerationParams(
             model,
             consolidationSessionId(memoryId),
@@ -466,7 +456,8 @@ internal class MemoryTurn(val messages: List<IndexedValue<UIMessage>>) {
 }
 
 /**
- * 转成给整理器看的文本，每条消息带上位置编号，方便它用 conversation_read 读被截断的部分。
+ * 转成给整理器看的文本，每条消息带上位置编号；太长的消息截断并留下 "..."，
+ * 提醒它这段不完整，别拿残缺的半句当事实。
  *
  * 主对话里按用户要求改过记忆的地方单独标一行，整理器要以用户的明确修改为准。
  */

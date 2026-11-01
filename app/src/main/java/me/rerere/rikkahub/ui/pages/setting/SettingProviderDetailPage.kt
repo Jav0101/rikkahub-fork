@@ -106,6 +106,7 @@ import me.rerere.hugeicons.stroke.Share01
 import me.rerere.hugeicons.stroke.Tick01
 import me.rerere.hugeicons.stroke.Tools
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.data.ai.account.preserveCredential
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.ai.ModelAbilityTag
@@ -455,6 +456,17 @@ private fun SettingProviderAdvancedPage(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // 放在高级页而不是配置页：配置页是草稿表单，开关要按底部保存键才落盘，
+        // 很容易被当成"改了没生效"。这里和自定义请求头一样，改完立刻写回
+        CardGroup {
+            switchItem(
+                checked = provider.cacheHitDiscount,
+                onCheckedChange = { onEdit(provider.copyProvider(cacheHitDiscount = it)) },
+                headlineContent = { Text(stringResource(R.string.setting_provider_cache_discount)) },
+                supportingContent = { Text(stringResource(R.string.setting_provider_cache_discount_desc)) },
+            )
+        }
+
         CustomHeaders(
             headers = provider.customHeaders,
             onUpdate = { headers ->

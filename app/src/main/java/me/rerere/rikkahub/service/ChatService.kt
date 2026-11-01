@@ -985,19 +985,21 @@ class ChatService(
                 )
 
                 val startedAt = TimeSource.Monotonic.markNow()
-                val reply = requestFactory.generateProactiveMessage(
+                val result = requestFactory.generateProactiveMessage(
                     turn = turn,
                     messages = contextMessages,
                     instruction = instruction,
                 )
                 val elapsed = startedAt.elapsedNow()
-                val spoken = reply.proactiveReplyOrNull() ?: return@withLoadedSession false
+                val spoken = result.message.proactiveReplyOrNull() ?: return@withLoadedSession false
                 val text = spoken.proactiveText()
-                // 和正常回复长一样：模型名、用量、耗时、思考链都要带上，否则界面只剩一个光秃秃的气泡
+                // 和正常回复长一样：模型名、用量、耗时、思考链都要带上，否则界面只剩一个光秃秃的气泡。
+                // usage 在 TextGenerationResult 上而不在 message 上，别从 spoken 里取
                 val proactiveMessage = spoken.copy(
                     isProactive = true,
                     modelId = spoken.modelId ?: turn.model.id,
-                    lastUsage = spoken.usage,
+                    usage = result.usage,
+                    lastUsage = result.usage,
                     generationTimeMs = elapsed.inWholeMilliseconds,
                     stepCount = 1,
                     finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),

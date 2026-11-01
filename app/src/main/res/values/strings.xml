@@ -1568,8 +1568,13 @@
   <string name="assistant_page_memory_dream_pending">Compressed blocks waiting: %d</string>
   <string name="assistant_page_memory_dream_hint">Turns compressed blocks into memories in the background</string>
   <string name="assistant_page_memory_injection_title">Prompt context</string>
-  <string name="assistant_page_memory_injection">%1$d block(s) · %2$s · ~%3$d tokens</string>
+  <string name="assistant_page_memory_injection">%1$s · %2$s · ~%3$d tokens</string>
   <string name="assistant_page_memory_injection_empty">No blocks to inject</string>
+  <string name="assistant_page_memory_injection_pending">%1$d pending</string>
+  <string name="assistant_page_memory_injection_digested">%1$d archived</string>
+  <string name="assistant_page_memory_diary_expand">Show %1$d more</string>
+  <string name="assistant_page_memory_diary_collapse">Collapse the rest</string>
+  <string name="assistant_page_memory_injected_tag">In context</string>
   <string name="assistant_page_memory_dream_no_backlog">No compressed blocks waiting</string>
   <string name="assistant_page_memory_dream_failed">Dreaming failed: %s</string>
   <string name="assistant_page_memory_dream_no_changes">Nothing new to remember</string>

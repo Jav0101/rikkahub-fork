@@ -1804,4 +1804,9 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="proactive_usage_desc">최근에 무엇을 했는지 모델에게 알려줍니다. 사용 정보 접근 권한이 필요하며, 없으면 자동으로 생략됩니다</string>
   <string name="setting_provider_cache_discount">프롬프트 캐시 할인</string>
   <string name="setting_provider_cache_discount_desc">공식 API는 캐시 적중 시 보통 입력가의 1/10~1/50만 과금합니다. 끄면 자발적 메시지는 최근 몇 턴만 전송하므로 사용량 기반 중계에 적합합니다</string>
+  <string name="assistant_page_memory_injection_pending">미정리 %1$d개</string>
+  <string name="assistant_page_memory_injection_digested">정리됨 %1$d개</string>
+  <string name="assistant_page_memory_diary_expand">나머지 %1$d개 펼치기</string>
+  <string name="assistant_page_memory_diary_collapse">주입되지 않은 항목 접기</string>
+  <string name="assistant_page_memory_injected_tag">주입 중</string>
 </resources>

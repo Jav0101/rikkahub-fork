@@ -753,7 +753,6 @@ private fun ChainOfThoughtScope.ExportedToolStep(
                 imageVector = when (tool.toolName) {
                     "search_web" -> HugeIcons.Search01
                     "scrape_web" -> HugeIcons.Earth
-                    MemoryToolNames.DELETE -> HugeIcons.Book02
                     in MemoryToolNames.WRITES -> HugeIcons.Book04
                     else -> HugeIcons.Wrench01
                 },

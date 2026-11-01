@@ -90,6 +90,18 @@ android {
             buildConfigField("String", "VERSION_NAME", "\"${android.defaultConfig.versionName}\"")
             buildConfigField("String", "VERSION_CODE", "\"${android.defaultConfig.versionCode}\"")
         }
+        // 真机联调通道：包名、签名跟 release 完全一致，可以直接覆盖安装、沿用手机上的真实
+        // 助手和记忆库；唯一区别是把 debuggable 打开，让 `adb shell run-as` 能读写应用私有数据
+        // （数据库、记忆文件、向量索引、日志）。不压缩、不走 R8，出包快、栈清楚。
+        // 日常出包（assembleRelease）不包含它
+        create("qa") {
+            initWith(getByName("release"))
+            isDebuggable = true
+            optimization {
+                enable = false
+            }
+            matchingFallbacks += listOf("release")
+        }
         debug {
             applicationIdSuffix = ".debug"
             buildConfigField("String", "VERSION_NAME", "\"${android.defaultConfig.versionName}\"")

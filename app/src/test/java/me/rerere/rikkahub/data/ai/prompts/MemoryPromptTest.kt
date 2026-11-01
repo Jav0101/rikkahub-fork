@@ -143,6 +143,33 @@ class MemoryPromptTest {
     }
 
     @Test
+    fun `no memory-delete tool is handed out, in any mode`() {
+        assertFalse(buildMemoryConsolidationPrompt(fullReview = false).contains("memory_delete"))
+        assertFalse(buildMemoryConsolidationPrompt(fullReview = true).contains("memory_delete"))
+        assertFalse(buildMemoryPrompt(listOf(profile), today).contains("memory_delete"))
+    }
+
+    @Test
+    fun `a fact is kept when it still holds in a month`() {
+        val prompt = buildMemoryConsolidationPrompt(fullReview = false)
+
+        // 判断尺度只有一个：一个月；旧稿里写的是三个月，两处并存时模型会随机挑
+        assertTrue(prompt.contains("still hold in a month"))
+        assertFalse(prompt.contains("three months"))
+    }
+
+    @Test
+    fun `recent-chat guidance names both tools and is a separate block`() {
+        val prompt = buildRecentChatsPrompt()
+
+        assertTrue(prompt.startsWith("<recent_chats>"))
+        assertTrue(prompt.contains("recent_chats:"))
+        assertTrue(prompt.contains("conversation_search:"))
+        // 主对话的记忆块里不该混进这份说明
+        assertFalse(buildMemoryPrompt(listOf(profile), today).contains("conversation_search"))
+    }
+
+    @Test
     fun `consolidation input never carries the recall index`() {
         val recall = MemoryFile(
             path = RECALL_PATH,
@@ -214,7 +241,9 @@ class MemoryPromptTest {
 
         // 做梦读的是上次整理之后的新轮次（对话原文），日记只注入主对话
         assertTrue(prompt.contains("<new_turns>"))
-        assertTrue(prompt.contains("conversation_read"))
+        // 对话检索工具已经从整理器手里摘掉，提示词里也不再提
+        assertFalse(prompt.contains("conversation_read"))
+        assertFalse(prompt.contains("conversation_search"))
         assertFalse(prompt.contains("## Reading the diary"))
         assertFalse(prompt.contains("one day's diary"))
     }

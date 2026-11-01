@@ -1802,4 +1802,9 @@
   <string name="proactive_usage_desc">يُخبر النموذج بما كنت تستخدمه مؤخرًا. يتطلب إذن الوصول إلى الاستخدام، ويُتخطى تلقائيًا بدونه</string>
   <string name="setting_provider_cache_discount">خصم ذاكرة التخزين المؤقت</string>
   <string name="setting_provider_cache_discount_desc">تفرض الواجهات الرسمية عند إصابة الذاكرة عادةً 1/10 إلى 1/50 من سعر الإدخال. عند إيقافها تُرسل الرسائل التلقائية آخر بضع جولات فقط، وهو أنسب للوسطاء الذين يحسبون حسب الاستخدام</string>
+  <string name="assistant_page_memory_injection_pending">%1$d قيد الانتظار</string>
+  <string name="assistant_page_memory_injection_digested">%1$d مؤرشفة</string>
+  <string name="assistant_page_memory_diary_expand">عرض %1$d أخرى</string>
+  <string name="assistant_page_memory_diary_collapse">طي البقية</string>
+  <string name="assistant_page_memory_injected_tag">في السياق</string>
 </resources>

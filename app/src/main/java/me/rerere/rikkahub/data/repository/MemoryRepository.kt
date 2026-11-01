@@ -141,10 +141,16 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
         }
         // 只拦会让文件变大的超限写入：迁移来的旧记忆可能本来就超限，得允许一点点删小
         val size = content.toByteArray().size
-        if (size > MemoryFile.MAX_BYTES && size > current?.content?.toByteArray()?.size ?: 0) {
+        val limit = MemoryFile.limitBytesOf(normalized)
+        if (size > limit && size > current?.content?.toByteArray()?.size ?: 0) {
+            val hint = if (limit == MemoryFile.MAX_BYTES) {
+                "Merge duplicates and drop outdated details instead of adding more."
+            } else {
+                "Shrink it first: delete finished to-dos, outdated progress and duplicate lines. " +
+                    "If what is left is still that long, split the subject into another file."
+            }
             return MemoryWriteResult.Rejected(
-                "$normalized would exceed the ${MemoryFile.MAX_BYTES / 1024}KB limit. " +
-                    "Merge duplicates and drop outdated details instead of adding more."
+                "$normalized would exceed the ${limit / 1024}KB limit. $hint"
             )
         }
         val entity = MemoryFileEntity(

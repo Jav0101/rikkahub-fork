@@ -108,11 +108,14 @@ class MemoryRepositoryTest {
 
     @Test
     fun `oversized content and invalid paths are rejected`() = runBlocking {
-        val tooLarge = repository.writeFile(assistant, "/topics/big.md", "a".repeat(MemoryFile.MAX_BYTES + 1))
+        val tooLarge = repository.writeFile(assistant, "/profile.md", "a".repeat(MemoryFile.MAX_BYTES + 1))
+        val topicTooLarge =
+            repository.writeFile(assistant, "/topics/big.md", "a".repeat(MemoryFile.MAX_TOPIC_BYTES + 1))
         val notMarkdown = repository.writeFile(assistant, "/topics/food.txt", "content")
         val traversal = repository.writeFile(assistant, "/topics/../profile.md", "content")
 
         assertTrue(tooLarge is MemoryWriteResult.Rejected)
+        assertTrue(topicTooLarge is MemoryWriteResult.Rejected)
         assertTrue(notMarkdown is MemoryWriteResult.Rejected)
         assertTrue(traversal is MemoryWriteResult.Rejected)
         assertTrue(repository.getFiles(assistant).isEmpty())

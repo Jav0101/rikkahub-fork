@@ -68,8 +68,7 @@ class ChatToolFactory(
                                 recallVectorStore.syncAfterConsolidation(assistant.memoryId)
                             }
                         },
-                    ).filterNot { it.name == MemoryToolNames.DELETE }
-                    // 整个主题的删除交给用户在记忆页面手动做，对话模型手里不握这把刀
+                    )
                 )
             }
             if (shouldUseExternalWebSearch(assistant, model)) {
