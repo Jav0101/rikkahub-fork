@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.data.ai
 
+import kotlin.uuid.Uuid
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,5 +105,74 @@ class MemoryUnitSplitTest {
     @Test
     fun `an empty block has nothing to merge`() {
         assertTrue(mergeTargets(emptyMap<String, Int>()).isEmpty())
+    }
+
+    // ---- 这一轮该做哪些块 ----
+
+    private val conversationA = Uuid.parse("00000000-0000-0000-0000-000000000001")
+    private val conversationB = Uuid.parse("00000000-0000-0000-0000-000000000002")
+
+    private fun block(path: String, conversationId: Uuid? = conversationA) = MemoryBlock(
+        path = path,
+        name = path.substringAfterLast('/').removeSuffix(".md"),
+        status = MemoryBlock.Status.PENDING,
+        conversationId = conversationId?.toString(),
+        fromMs = 0L,
+        toMs = 1L,
+        summary = "",
+    )
+
+    @Test
+    fun `blocks outside the list are left for the assistant that owns them`() {
+        // 关了自动整理的助手，它的块不该被别人的整理顺手消化
+        val mine = block("/diary/a.md", conversationA)
+        val theirs = block("/diary/b.md", conversationB)
+
+        val selected = listOf(mine, theirs).selectForRun(setOf(conversationA))
+
+        assertEquals(listOf("/diary/a.md"), selected.map { it.path })
+    }
+
+    @Test
+    fun `a block with no conversation is never picked up`() {
+        val orphan = block("/diary/a.md", conversationId = null)
+
+        assertTrue(listOf(orphan).selectForRun(setOf(conversationA)).isEmpty())
+    }
+
+    @Test
+    fun `one run never takes more than the limit`() {
+        val blocks = (1..10).map { block("/diary/$it.md") }
+
+        val selected = blocks.selectForRun(setOf(conversationA), limit = 6)
+
+        assertEquals(6, selected.size)
+        assertEquals(6, MAX_BLOCKS_PER_RUN)
+    }
+
+    // ---- 块的完成度 ----
+
+    @Test
+    fun `a block is stamped only after its last batch`() {
+        val progress = BlockProgress(mapOf("/diary/a.md" to 2))
+
+        assertFalse(progress.finish("/diary/a.md"))
+        assertTrue(progress.finish("/diary/a.md"))
+    }
+
+    @Test
+    fun `a block that fits in one batch is stamped right away`() {
+        val progress = BlockProgress(mapOf("/diary/a.md" to 1))
+
+        assertTrue(progress.finish("/diary/a.md"))
+    }
+
+    @Test
+    fun `one block finishing does not stamp another`() {
+        val progress = BlockProgress(mapOf("/diary/a.md" to 1, "/diary/b.md" to 2))
+
+        assertTrue(progress.finish("/diary/a.md"))
+        assertFalse(progress.finish("/diary/b.md"))
+        assertTrue(progress.finish("/diary/b.md"))
     }
 }

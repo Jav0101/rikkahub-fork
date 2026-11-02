@@ -1557,6 +1557,7 @@
   <string name="assistant_page_memory_dream_now">Запустить сновидение сейчас</string>
   <string name="assistant_page_memory_dream_retry">Повторить</string>
   <string name="assistant_page_memory_dream_pending">Новых ходов в ожидании: %d</string>
+  <string name="assistant_page_memory_dream_scope"> · %1$d ходов / %2$d пакетов</string>
   <string name="assistant_page_memory_dream_hint">Превращает ваши чаты в воспоминания после паузы</string>
   <string name="assistant_page_memory_dream_failed">Сбой сновидения: %s</string>
   <string name="assistant_page_memory_dream_no_changes">Нет ничего нового для запоминания</string>
@@ -1803,7 +1804,7 @@
   <string name="proactive_usage_title">Передавать статистику приложений</string>
   <string name="proactive_usage_desc">Сообщает модели, чем вы пользовались. Нужно разрешение на доступ к статистике, без него данные пропускаются</string>
   <string name="setting_provider_cache_discount">Скидка на кэш промпта</string>
-  <string name="setting_provider_cache_discount_desc">Официальные API при попадании в кэш берут обычно 1/10–1/50 от цены входа. Если выключить, инициативные сообщения будут отправлять только последние несколько ходов — подходит для шлюзов с оплатой по токенам</string>
+  <string name="setting_provider_cache_discount_desc">Вкл.: инициативные сообщения отправляют всю историю. Выкл.: только системный промпт, сводка сжатия и последние ходы.</string>
   <string name="assistant_page_memory_injection_pending">%1$d в очереди</string>
   <string name="assistant_page_memory_injection_digested">%1$d обработано</string>
   <string name="assistant_page_memory_diary_expand">Показать ещё %1$d</string>

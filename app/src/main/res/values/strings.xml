@@ -1570,6 +1570,7 @@
   <string name="assistant_page_memory_dream_now">Dream now</string>
   <string name="assistant_page_memory_dream_retry">Retry</string>
   <string name="assistant_page_memory_dream_pending">Compressed blocks waiting: %d</string>
+  <string name="assistant_page_memory_dream_scope"> · %1$d turns / %2$d batches</string>
   <string name="assistant_page_memory_dream_hint">Turns compressed blocks into memories in the background</string>
   <string name="assistant_page_memory_injection_title">Prompt context</string>
   <string name="assistant_page_memory_injection">%1$s · %2$s · ~%3$d tokens</string>
@@ -1831,5 +1832,5 @@
   <string name="proactive_usage_title">Include app usage</string>
   <string name="proactive_usage_desc">Lets the model know what you have been using. Needs the usage access permission; silently skipped without it</string>
   <string name="setting_provider_cache_discount">Prompt cache discount</string>
-  <string name="setting_provider_cache_discount_desc">Official APIs usually charge 1/10–1/50 of the normal input price on a cache hit. Turn this off and proactive messages send only the last few turns — better for pay-per-token relays</string>
+  <string name="setting_provider_cache_discount_desc">On: proactive messages send the full history. Off: only the system prompt, compaction summary and the latest turns.</string>
 </resources>

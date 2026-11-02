@@ -50,6 +50,14 @@ private const val MAX_STEPS = 32
 private const val MAX_CONVERSATIONS_PER_RUN = 8
 
 /**
+ * 一次整理最多消化几个块；超出的留给下一轮。
+ *
+ * findPending 那边的截断只管「待整理名单有多长」，真正干活的是这里：
+ * 一轮把整个记忆库的块全跑完，很容易撞上调度器的超时上限。
+ */
+internal const val MAX_BLOCKS_PER_RUN = 6
+
+/**
  * 一次请求最多带多少轮。块超过这个数就均分成几批，全部成功才把块标成已整理。
  *
  * 取值看的是步数余量：实测约 0.34 步/轮，48 轮大约 16 步，离 [MAX_STEPS] 还有一倍。
@@ -155,7 +163,7 @@ class MemoryConsolidator(
         fullReview: Boolean,
     ): MemoryConsolidationRun? = withContext(Dispatchers.IO) {
         try {
-            consolidateStore(memoryId, fullReview)
+            consolidateStore(memoryId, conversationIds, fullReview)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -166,74 +174,76 @@ class MemoryConsolidator(
 
     private suspend fun consolidateStore(
         memoryId: String,
+        conversationIds: Set<Uuid>,
         fullReview: Boolean,
     ): MemoryConsolidationRun? {
         val settings = settingsStore.awaitLoaded()
         val assistants = settings.assistants.filter { it.enableMemory && it.memoryId == memoryId }
         if (assistants.isEmpty()) return null
-        val assistantIds = assistants.map { it.id }.toSet()
+        val assistantsById = assistants.associateBy { it.id }
 
         val files = memoryRepository.getFiles(memoryId)
         val blocks = files.mapNotNull { MemoryBlock.parse(it) }
-        val pending = blocks.pendingBlocks()
+        // 只做这一轮点到名的对话：关了自动整理的助手，它的块不该被别人的整理顺手消化掉。
+        // 手动整理传的是全集，所以这条对「立即做梦」不设限
+        val pending = blocks.pendingBlocks().selectForRun(conversationIds, MAX_BLOCKS_PER_RUN)
         // 没有待整理的块时，只有手动清理且记忆库里有东西才值得调用模型
         if (pending.isEmpty() && (!fullReview || files.isEmpty())) return null
 
-        val units = buildUnits(memoryId, pending, assistantIds)
+        val units = buildUnits(memoryId, pending, assistantsById.keys)
+        // 一个单元都排不出来（块都被跳过）：自动整理就到此为止，别为几个取不到原文的块
+        // 白跑一次全库清理。手动整理才需要那一次纯清理
+        if (units.isEmpty() && !fullReview) return null
         val modelAssistant = units.firstOrNull()?.conversations?.firstOrNull()?.id
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             ?.let { conversationRepo.getConversationById(it) }
         val (model, reasoningLevel) = settings.consolidationModel(modelAssistant, assistants.first())
             ?: error("No model available")
         val providerSetting = model.findProvider(settings.providers) ?: error("Provider not found")
-        val persona = assistants.first()
-            .takeIf { it.consolidateWithPersona }
-            ?.systemPrompt
-            ?.takeIf { it.isNotBlank() }
-        val systemPrompt = buildMemoryConsolidationPrompt(fullReview, persona)
+        val fallbackPrompt = buildMemoryConsolidationPrompt(fullReview, assistants.first().personaOrNull())
+
+        val blocksByPath = pending.associateBy { it.path }
+        val progress = BlockProgress(units.groupBy { it.blockPath }.mapValues { it.value.size })
 
         val touched = mutableListOf<String>()
-        var digested = false
-        try {
-            if (units.isEmpty()) {
-                // 纯清理：不消化任何块，只让模型过一遍记忆库
+        if (units.isEmpty()) {
+            // 纯清理：不消化任何块，只让模型过一遍记忆库
+            touched += runUnit(
+                memoryId = memoryId,
+                conversations = emptyList(),
+                files = files,
+                stampDate = LocalDate.now(),
+                blockName = null,
+                model = model,
+                providerSetting = providerSetting,
+                reasoningLevel = reasoningLevel,
+                systemPrompt = fallbackPrompt,
+                settings = settings,
+            )
+        } else {
+            for (unit in units) {
+                // 角色设定跟着这段对话所属的助手走：几个助手可能各有各的提示词，
+                // 拿第一个助手的去判断别人的对话，口径会串
+                val systemPrompt = assistantsById[unit.assistantId]?.personaOrNull()
+                    ?.let { buildMemoryConsolidationPrompt(fullReview, it) }
+                    ?: fallbackPrompt
                 touched += runUnit(
                     memoryId = memoryId,
-                    conversations = emptyList(),
+                    conversations = unit.conversations,
                     files = files,
-                    stampDate = LocalDate.now(),
-                    blockName = null,
+                    stampDate = unit.date,
+                    blockName = unit.blockName,
                     model = model,
                     providerSetting = providerSetting,
                     reasoningLevel = reasoningLevel,
                     systemPrompt = systemPrompt,
                     settings = settings,
                 )
-            } else {
-                for (unit in units) {
-                    touched += runUnit(
-                        memoryId = memoryId,
-                        conversations = unit.conversations,
-                        files = files,
-                        stampDate = unit.date,
-                        blockName = unit.blockName,
-                        model = model,
-                        providerSetting = providerSetting,
-                        reasoningLevel = reasoningLevel,
-                        systemPrompt = systemPrompt,
-                        settings = settings,
-                    )
+                // 一个块的最后一个单元跑完就盖章：中途断了只重做没跑完的块，不用整批重来。
+                // 跳过的块不在这里，所以它保持待整理，不会"没读就打了勾"
+                if (progress.finish(unit.blockPath)) {
+                    blocksByPath[unit.blockPath]?.let { markBlockDigested(memoryRepository, memoryId, it) }
                 }
-            }
-            digested = true
-        } catch (e: Exception) {
-            // 中途失败：块仍然待整理——下次会重做，顶多多几条重复的 recall 条目，
-            // 比"内容没了还以为整理过"好
-            Logging.log(TAG, "digest $memoryId: $e")
-            throw e
-        } finally {
-            if (digested) {
-                pending.forEach { markBlockDigested(memoryRepository, memoryId, it) }
             }
         }
 
@@ -259,6 +269,9 @@ class MemoryConsolidator(
             advancedConversations = units.flatMap { it.conversations }
                 .mapNotNull { runCatching { Uuid.parse(it.id) }.getOrNull() }
                 .toSet(),
+            // 界面上要能看到「这批处理了多少轮、切成几批」，用来核对 48 轮的上限有没有生效
+            turns = units.sumOf { it.turns },
+            batches = units.size,
         )
     }
 
@@ -336,9 +349,9 @@ class MemoryConsolidator(
         pending: List<MemoryBlock>,
         assistantIds: Set<Uuid>,
     ): List<DigestUnit> {
-        // 块名 -> 对话 -> 日期 -> 轮次。块名唯一，中间一层通常只有一组，
-        // 按块归拢是为了合并小尾巴时能看见这个块一共有几天
-        val byBlock = mutableMapOf<String, MutableMap<String, MutableMap<LocalDate, MutableList<MemoryTurn>>>>()
+        // 块 -> 对话 -> 日期 -> 轮次。按块归拢是为了合并小尾巴时能看见这个块一共有几天，
+        // 顺手把块本身留住：单元要拿它的路径盖章、拿它的名字写 recall 标记
+        val byBlock = mutableMapOf<MemoryBlock, MutableMap<String, MutableMap<LocalDate, MutableList<MemoryTurn>>>>()
         val conversations = mutableMapOf<String, Conversation>()
         for (block in pending) {
             val conversationId = block.conversationId ?: continue
@@ -351,17 +364,22 @@ class MemoryConsolidator(
             }
             // 助手暂时关了记忆或换了记忆库：块先留着，等它回来还能继续整理
             if (conversation.assistantId !in assistantIds) continue
-            conversations[conversationId] = conversation
             val turns = turnsOf(messagesOf(conversation, block))
-            if (turns.isEmpty()) continue
-            val perDay = byBlock.getOrPut(block.name) { mutableMapOf() }
+            if (turns.isEmpty()) {
+                // 块说自己盖了一段对话，那段里却一条消息都找不到：不动它，留在待整理里。
+                // 以前这里会一路走到最后被盖章，内容等于没整理就丢了
+                Logging.log(TAG, "skip ${block.path}: no turns in range")
+                continue
+            }
+            conversations[conversationId] = conversation
+            val perDay = byBlock.getOrPut(block) { mutableMapOf() }
                 .getOrPut(conversationId) { mutableMapOf() }
             for (turn in turns) perDay.getOrPut(turn.date()) { mutableListOf() }.add(turn)
         }
 
         // 一块里的轮次按「日期堆 → 合并小尾巴 → 均分」拆成切片
         val slices = mutableListOf<DigestSlice>()
-        for ((blockName, perConversation) in byBlock) {
+        for ((block, perConversation) in byBlock) {
             for ((conversationId, perDay) in perConversation) {
                 val targets = mergeTargets(perDay.mapValues { it.value.size })
                 val merged = mutableMapOf<LocalDate, MutableList<MemoryTurn>>()
@@ -372,32 +390,36 @@ class MemoryConsolidator(
                     // 小尾巴并进来的轮次排在它们本来的位置上，别把顺序打乱
                     val ordered = turns.sortedBy { it.messages.first().index }
                     for (chunk in evenChunks(ordered)) {
-                        slices += DigestSlice(date, blockName, conversationId, chunk)
+                        slices += DigestSlice(block, date, conversationId, chunk)
                     }
                 }
             }
         }
 
         val units = mutableListOf<DigestUnit>()
-        val ordered = slices.sortedWith(compareBy({ it.date }, { it.blockName }))
-        for ((key, group) in ordered.groupBy { it.date to it.blockName }) {
-            val (date, blockName) = key
+        val ordered = slices.sortedWith(compareBy({ it.date }, { it.block.name }))
+        for ((key, group) in ordered.groupBy { it.date to it.block.path }) {
+            val date = key.first
+            val block = group.first().block
             // 同一天同一块的不同对话尽量并进同一个单元，总量凑够上限再开下一个
-            var current = mutableListOf<Pair<String, List<MemoryTurn>>>()
+            var current = mutableListOf<DigestSlice>()
             var count = 0
             fun flush() {
                 if (current.isEmpty()) return
                 units += DigestUnit(
-                    date,
-                    blockName,
-                    current.map { (id, turns) -> inputOf(conversations.getValue(id), turns) },
+                    date = date,
+                    blockName = block.name,
+                    blockPath = block.path,
+                    assistantId = conversations.getValue(current.first().conversationId).assistantId,
+                    turns = count,
+                    conversations = current.map { inputOf(conversations.getValue(it.conversationId), it.turns) },
                 )
                 current = mutableListOf()
                 count = 0
             }
             for (slice in group) {
                 if (count > 0 && count + slice.turns.size > MAX_TURNS_PER_UNIT) flush()
-                current += slice.conversationId to slice.turns
+                current += slice
                 count += slice.turns.size
             }
             flush()
@@ -453,16 +475,58 @@ class MemoryConsolidator(
 private class DigestUnit(
     val date: LocalDate,
     val blockName: String,
+    /** 这个单元属于哪个块：跑完要按路径给它盖章，块和单元是多对一 */
+    val blockPath: String,
+    /** 这段对话属于哪个助手：角色设定跟着它走，不能一律用列表里第一个 */
+    val assistantId: Uuid,
+    /** 这一批带了多少轮，界面上用来核对 [MAX_TURNS_PER_UNIT] 有没有生效 */
+    val turns: Int,
     val conversations: List<MemoryConsolidationConversation>,
 )
 
 /** 一个块在某一天、某个对话里的一段轮次，还没合并成整理单元 */
 private class DigestSlice(
+    val block: MemoryBlock,
     val date: LocalDate,
-    val blockName: String,
     val conversationId: String,
     val turns: List<MemoryTurn>,
 )
+
+/**
+ * 记一个块已经跑完几个单元，用来判断它什么时候能盖章。
+ *
+ * 块和单元是一对多：一块 70 轮会切成两个单元，两个都跑完才算整理过。
+ * 按块记而不是按整批记，中途断了就只重做没跑完的那块，二十批断在最后一批不会让前面十九批白跑。
+ */
+internal class BlockProgress(private val totals: Map<String, Int>) {
+    private val finished = mutableMapOf<String, Int>()
+
+    /** 记这个块的一个单元跑完了，返回它是不是全部跑完 */
+    fun finish(blockPath: String): Boolean {
+        val count = (finished[blockPath] ?: 0) + 1
+        finished[blockPath] = count
+        return count >= (totals[blockPath] ?: return true)
+    }
+}
+
+/**
+ * 这一轮该整理哪些块：只留点到名的对话，最多 [limit] 个。
+ *
+ * 名单外的是「助手关了自动整理」的对话，不该被别人的整理顺手消化；上限是为了不让一轮
+ * 把整个记忆库跑完——那样子最长的整理会撞上调度器的超时上限，然后整批重来。
+ * 没有归属对话的块也丢掉：它取不到原文，谁也叫不动它。
+ */
+internal fun List<MemoryBlock>.selectForRun(
+    conversationIds: Set<Uuid>,
+    limit: Int = MAX_BLOCKS_PER_RUN,
+): List<MemoryBlock> = filter { block ->
+    val id = block.conversationId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+    id != null && id in conversationIds
+}.take(limit)
+
+/** 助手自己的角色设定；没开「带角色整理」或提示词是空的都返回 null */
+private fun Assistant.personaOrNull(): String? =
+    takeIf { it.consolidateWithPersona }?.systemPrompt?.takeIf { it.isNotBlank() }
 
 /**
  * 把 [items] 均分成若干份，每份不超过 [limit]。

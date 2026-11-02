@@ -567,4 +567,16 @@ class MemoryConsolidationSchedulerTest {
         assertEquals(0, scheduler.statusOf(memoryId).first().pendingBlocks)
         assertEquals(0, scheduler.statusOf(memoryId).first().pendingTurns)
     }
+
+    @Test
+    fun `merged runs add up the turns and batches they covered`() {
+        // 手动整理会连跑好几批，每一批各自的轮数和批次数要累加，界面才看得出总共做了多少
+        val first = MemoryConsolidationRun(memoryId, 1_000, fullReview = false, turns = 35, batches = 1)
+        val second = MemoryConsolidationRun(memoryId, 2_000, fullReview = false, turns = 35, batches = 1)
+
+        val merged = first + second
+
+        assertEquals(70, merged.turns)
+        assertEquals(2, merged.batches)
+    }
 }

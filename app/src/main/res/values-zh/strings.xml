@@ -1581,6 +1581,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_memory_dream_now">立即做梦</string>
   <string name="assistant_page_memory_dream_retry">重试</string>
   <string name="assistant_page_memory_dream_pending">待整理的压缩块：%d 块</string>
+  <string name="assistant_page_memory_dream_scope"> · %1$d 轮 / %2$d 批</string>
   <string name="assistant_page_memory_dream_hint">压缩后的对话会在后台整理成记忆</string>
   <string name="assistant_page_memory_injection_title">注入上下文</string>
   <string name="assistant_page_memory_injection">%1$s · %2$s · 约 %3$d token</string>
@@ -1833,5 +1834,5 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="proactive_usage_title">附带应用使用情况</string>
   <string name="proactive_usage_desc">让模型知道你最近在用什么。需要「使用情况访问」权限，没授权就自动跳过</string>
   <string name="setting_provider_cache_discount">缓存命中折扣</string>
-  <string name="setting_provider_cache_discount_desc">官网的命中价通常只要未命中的 1/10~1/50。关掉后主动消息只发最近几轮，适合按量计费的中转站</string>
+  <string name="setting_provider_cache_discount_desc">开启：主动消息发送完整历史；关闭：只发系统提示词、压缩摘要和最近几轮。</string>
 </resources>

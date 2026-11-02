@@ -51,6 +51,10 @@ data class MemoryConsolidationRun(
     val titles: Map<String, String> = emptyMap(),
     /** 整理进度推进了的对话；为空说明这次没有推进任何对话 */
     val advancedConversations: Set<Uuid> = emptySet(),
+    /** 这一批带了多少轮对话 */
+    val turns: Int = 0,
+    /** 切成了几批：同一批里 70 轮会被均分成 35+35，界面上用来核对上限 */
+    val batches: Int = 0,
     /** 这次整理花了多久，由调度器填 */
     val duration: Duration = Duration.ZERO,
     val error: String? = null,
@@ -67,6 +71,8 @@ internal operator fun MemoryConsolidationRun.plus(next: MemoryConsolidationRun):
         deletedPaths = deleted,
         titles = (titles + next.titles) - deleted.toSet(),
         advancedConversations = advancedConversations + next.advancedConversations,
+        turns = turns + next.turns,
+        batches = batches + next.batches,
         duration = duration + next.duration,
     )
 }
@@ -284,6 +290,9 @@ class MemoryConsolidationScheduler(
                 }
             } != null
             if (!finishedAll) {
+                // 超时也记成失败：不记的话，下次切后台、离开对话又自动跑一遍，
+                // 同样的内容整批重发。已经跑完的块在整理器那边各自盖过章了，不会重做
+                synchronized(lock) { failed += memoryId }
                 Logging.log(TAG, "consolidate $memoryId: timed out after $runTimeout")
                 run = run?.copy(error = "Organizing timed out after $runTimeout")
                     ?: MemoryConsolidationRun(

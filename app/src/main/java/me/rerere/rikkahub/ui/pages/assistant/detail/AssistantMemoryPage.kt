@@ -633,7 +633,15 @@ private fun memoryConsolidationSummary(status: MemoryConsolidationStatus, pendin
             }
             listOfNotNull(
                 pending,
-                lastRun?.let { "${relativeTimeOf(it.finishedAt)}: ${it.resultText()} (${durationTextOf(it.duration)})" },
+                lastRun?.let {
+                    // 带上「多少轮、几批」：70 轮分 2 批说明 48 上限在工作，分 3 批说明没工作
+                    val scope = if (it.batches > 0) {
+                        stringResource(R.string.assistant_page_memory_dream_scope, it.turns, it.batches)
+                    } else {
+                        ""
+                    }
+                    "${relativeTimeOf(it.finishedAt)}: ${it.resultText()}$scope (${durationTextOf(it.duration)})"
+                },
             ).joinToString("\n")
         }
     }

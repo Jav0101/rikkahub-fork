@@ -1574,6 +1574,7 @@
   <string name="assistant_page_memory_dream_now">立即做夢</string>
   <string name="assistant_page_memory_dream_retry">重試</string>
   <string name="assistant_page_memory_dream_pending">待整理的壓縮塊：%d 塊</string>
+  <string name="assistant_page_memory_dream_scope"> · %1$d 輪 / %2$d 批</string>
   <string name="assistant_page_memory_dream_hint">壓縮後的對話會在背景整理成記憶</string>
   <string name="assistant_page_memory_injection_title">注入上下文</string>
   <string name="assistant_page_memory_injection">%1$s · %2$s · 約 %3$d token</string>
@@ -1826,5 +1827,5 @@
   <string name="proactive_usage_title">附帶應用程式使用情況</string>
   <string name="proactive_usage_desc">讓模型知道你最近在用什麼。需要「使用情況存取」權限，沒授權就自動跳過</string>
   <string name="setting_provider_cache_discount">快取命中折扣</string>
-  <string name="setting_provider_cache_discount_desc">官網的命中價通常只要未命中的 1/10~1/50。關掉後主動訊息只送最近幾輪，適合按量計費的中轉站</string>
+  <string name="setting_provider_cache_discount_desc">開啟：主動訊息傳送完整歷史；關閉：只送系統提示詞、壓縮摘要和最近幾輪。</string>
 </resources>
