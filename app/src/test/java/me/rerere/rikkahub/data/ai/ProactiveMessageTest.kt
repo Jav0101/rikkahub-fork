@@ -3,6 +3,11 @@ package me.rerere.rikkahub.data.ai
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -11,6 +16,8 @@ import me.rerere.rikkahub.data.ai.prompts.proactiveText
 import me.rerere.rikkahub.data.ai.prompts.trimForProactive
 import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.toMessageNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -266,6 +273,66 @@ class ProactiveMessageTest {
         )
         // 全被丢掉时宁可发完整历史，也不能发空上下文
         assertEquals(messages, messages.trimForProactive(turns = 1))
+    }
+
+    // ---- 用户活跃度 ----
+
+    private val shanghai = TimeZone.of("Asia/Shanghai")
+    private val now = Instant.parse("2026-11-02T02:00:00Z")
+
+    private fun userMessage(minutesAgo: Long, text: String = "在吗") = UIMessage(
+        role = MessageRole.USER,
+        parts = listOf(UIMessagePart.Text(text)),
+        createdAt = (now - minutesAgo.minutes).toLocalDateTime(shanghai),
+    )
+
+    private fun conversationOf(vararg messages: UIMessage) =
+        Conversation.ofId(Uuid.random()).copy(messageNodes = messages.map { it.toMessageNode() })
+
+    @Test
+    fun `no user message means unknown`() {
+        assertNull(emptyList<Conversation>().minutesSinceLatestUserMessage(now, shanghai))
+        // 只有助手的发言不算：主动消息自己也会被记成助手消息，不能拿它当活跃依据
+        assertNull(
+            listOf(conversationOf(reply(UIMessagePart.Text("在"))))
+                .minutesSinceLatestUserMessage(now, shanghai)
+        )
+    }
+
+    @Test
+    fun `the latest user message decides`() {
+        val conversation = conversationOf(
+            userMessage(minutesAgo = 40),
+            reply(UIMessagePart.Text("嗯")),
+            userMessage(minutesAgo = 3),
+            reply(UIMessagePart.Text("好")),
+        )
+
+        assertEquals(3L, listOf(conversation).minutesSinceLatestUserMessage(now, shanghai))
+    }
+
+    @Test
+    fun `speaking in another conversation also counts`() {
+        val quiet = conversationOf(userMessage(minutesAgo = 90))
+        val justSpoke = conversationOf(userMessage(minutesAgo = 2))
+
+        assertEquals(2L, listOf(quiet, justSpoke).minutesSinceLatestUserMessage(now, shanghai))
+    }
+
+    @Test
+    fun `idle threshold sits at five minutes`() {
+        val threshold = PROACTIVE_USER_IDLE_MINUTES
+        assertEquals(5L, threshold)
+
+        val justInside = listOf(conversationOf(userMessage(minutesAgo = threshold - 1)))
+            .minutesSinceLatestUserMessage(now, shanghai)!!
+        val atThreshold = listOf(conversationOf(userMessage(minutesAgo = threshold)))
+            .minutesSinceLatestUserMessage(now, shanghai)!!
+
+        // 正好 5 分钟算已经安静下来，可以开口；4 分钟还在聊，必须让路
+        assertEquals(threshold - 1, justInside)
+        assertEquals(threshold, atThreshold)
+        assertTrue(justInside < threshold)
     }
 
     // ---- 使用情况 ----

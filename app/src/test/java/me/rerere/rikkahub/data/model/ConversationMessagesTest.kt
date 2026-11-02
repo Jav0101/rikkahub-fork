@@ -13,6 +13,19 @@ import kotlin.uuid.Uuid
 
 class ConversationMessagesTest {
     @Test
+    fun `node id and message id are not interchangeable`() {
+        val message = UIMessage.user("hi")
+        val node = message.toMessageNode()
+        val conversation = conversationOf(node)
+
+        assertEquals(message, conversation.messageOfNode(node.id))
+        // 消息编号不是节点编号。早先思考链翻译就在这里传错，按消息编号去找节点永远找不到，
+        // 整段逻辑静默返回，功能看起来完全没生效
+        assertNull(conversation.messageOfNode(message.id))
+        assertNull(conversation.messageOfNode(Uuid.random()))
+    }
+
+    @Test
     fun `deleting the only message of a node removes the node`() {
         val user = UIMessage.user("hi")
         val reply = UIMessage.assistant("hello")

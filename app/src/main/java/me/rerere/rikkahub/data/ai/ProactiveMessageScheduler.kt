@@ -11,13 +11,18 @@ import androidx.work.workDataOf
 import java.time.Duration
 import java.time.LocalTime
 import kotlin.random.Random
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.ProactiveMessageWorker
 
@@ -25,6 +30,9 @@ private const val TAG = "ProactiveMessage"
 
 /** 不做上下限校验，但算术上得有个天花板，免得 delay 溢出 */
 private const val MAX_INTERVAL_MINUTES = 7 * 24 * 60
+
+/** 用户最近发言不到这么多分钟就不打扰：硬闸门，不交给模型自己判断 */
+internal const val PROACTIVE_USER_IDLE_MINUTES = 5L
 
 /** 一次触发的间隔配置。用户改了 N/M 就用它判断要不要重排 */
 internal data class ProactiveSchedule(
@@ -168,3 +176,19 @@ internal fun Assistant.dndWindow(): Pair<LocalTime, LocalTime>? {
     val end = runCatching { LocalTime.parse(proactiveDndEnd) }.getOrNull() ?: return null
     return if (start == end) null else start to end
 }
+
+/**
+ * 用户最近一次发言距今多少分钟；没有任何用户消息时返回 null。
+ *
+ * 传进来的是候选对话列表而不是单个对话：人可能在另一个对话里正聊着，这边的定时器
+ * 同样不该冒出来。每个对话只取最后一条用户消息，不用扫全部历史。
+ */
+internal fun List<Conversation>.minutesSinceLatestUserMessage(
+    now: Instant,
+    timeZone: TimeZone,
+): Long? = mapNotNull { conversation ->
+    conversation.messageNodes
+        .lastOrNull { it.currentMessage.role == MessageRole.USER }
+        ?.currentMessage
+        ?.createdAt
+}.maxOrNull()?.let { (now - it.toInstant(timeZone)).inWholeMinutes }

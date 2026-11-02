@@ -50,7 +50,9 @@ import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.ai.PROACTIVE_USER_IDLE_MINUTES
 import me.rerere.rikkahub.data.ai.loadProactiveUsage
+import me.rerere.rikkahub.data.ai.minutesSinceLatestUserMessage
 import me.rerere.rikkahub.data.ai.shouldAutoTranslateReasoning
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
@@ -62,6 +64,7 @@ import me.rerere.rikkahub.data.ai.prompts.trimForProactive
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
@@ -735,14 +738,27 @@ class ChatService(
      *
      * 放在生成结束之后：思考是流式的，边生成边翻会把半句话翻好几遍，白花请求；
      * 翻译结果要落库，也必须等消息定稿。失败只记日志，界面照旧显示原文。
+     *
+     * [nodeId] 是**消息节点**的编号，不是消息本身的编号——两者各自随机生成，永远不会相等。
+     * 早先这里按消息编号去查，结果永远查不到，整个功能静默失效。
      */
-    private suspend fun translateReasoning(session: ConversationSession, messageId: Uuid) {
+    private suspend fun translateReasoning(session: ConversationSession, nodeId: Uuid) {
         val settings = settingsStore.awaitLoaded()
         if (!settings.autoTranslateReasoning) return
         // 只服务中文目标；把英文思考翻成英文没有意义
         if (!settings.translateTargetLanguage.startsWith("zh", ignoreCase = true)) return
+        // 没配翻译模型时提前退出：否则要走到翻译通道才报错，日志里只剩一句泛泛的失败
+        if (settings.providers.findModelById(settings.translateModeId) == null) {
+            Log.w(TAG, "translate reasoning skipped: no translation model configured")
+            return
+        }
         val target = Locale.forLanguageTag(settings.translateTargetLanguage)
-        val message = session.state.value.currentMessages.firstOrNull { it.id == messageId } ?: return
+        val message = session.state.value.messageOfNode(nodeId)
+        if (message == null) {
+            Log.w(TAG, "translate reasoning skipped: node $nodeId not found")
+            return
+        }
+        val messageId = message.id
 
         var changed = false
         message.parts.forEachIndexed { index, part ->
@@ -758,7 +774,10 @@ class ChatService(
             session.update { it.withReasoningTranslation(messageId, index, translated) }
             changed = true
         }
-        if (changed) session.flush()
+        if (changed) {
+            session.flush()
+            Log.i(TAG, "translate reasoning done: $messageId")
+        }
     }
 
     // 模型不支持工具调用时，搜索和 MCP 工具都不会生效，提醒一下
@@ -1077,13 +1096,22 @@ class ChatService(
     private suspend fun findProactiveTarget(assistantId: Uuid): Uuid? {
         val now = Clock.System.now()
         val timeZone = TimeZone.currentSystemDefault()
-        return conversationRepo.getRecentConversations(assistantId, limit = 3)
-            .firstOrNull { conversation ->
-                val last = conversation.messageNodes
-                    .lastOrNull { !it.currentMessage.isProactive }?.currentMessage
-                    ?: return@firstOrNull false
-                (now - last.createdAt.toInstant(timeZone)).inWholeDays < 3
-            }?.id
+        // 最近三个对话足够：按更新时间排序，刚聊过的那个一定在里面
+        val candidates = conversationRepo.getRecentConversations(assistantId, limit = 3)
+        // 用户刚说过话就别插嘴。这是硬闸门，不交给模型判断——模型看不到"对方正在输入"，
+        // 只会照着给定的时间文字自己发挥。只看目标对话不够：人在另一个对话里聊着，
+        // 这边冒出来一句同样突兀
+        val idleMinutes = candidates.minutesSinceLatestUserMessage(now, timeZone)
+        if (idleMinutes != null && idleMinutes < PROACTIVE_USER_IDLE_MINUTES) {
+            Log.i(TAG, "proactive skipped: user spoke ${idleMinutes}min ago")
+            return null
+        }
+        return candidates.firstOrNull { conversation ->
+            val last = conversation.messageNodes
+                .lastOrNull { !it.currentMessage.isProactive }?.currentMessage
+                ?: return@firstOrNull false
+            (now - last.createdAt.toInstant(timeZone)).inWholeDays < 3
+        }?.id
     }
 
     /** 只在应用不在前台时弹通知：正盯着这个对话的话，消息本身已经出现在界面上了 */

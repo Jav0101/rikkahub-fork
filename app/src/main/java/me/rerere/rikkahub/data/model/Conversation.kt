@@ -57,6 +57,17 @@ data class Conversation(
         return messageNodes.firstOrNull { node -> node.messages.any { it.id == messageId } }
     }
 
+    /**
+     * 按**节点编号**取当前选中的消息；节点不存在或下标越界时返回 null。
+     *
+     * 节点编号和消息编号是两套各自随机生成的值，不能混用。[getMessageNodeByMessageId]
+     * 收的是消息编号，这里收的是节点编号。
+     */
+    fun messageOfNode(nodeId: Uuid): UIMessage? {
+        val node = messageNodes.firstOrNull { it.id == nodeId } ?: return null
+        return node.messages.getOrNull(node.selectIndex)
+    }
+
     fun updateCurrentMessages(messages: List<UIMessage>): Conversation {
         val newNodes = this.messageNodes.toMutableList()
 
