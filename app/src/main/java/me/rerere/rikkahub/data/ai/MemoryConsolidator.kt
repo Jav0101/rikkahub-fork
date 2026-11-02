@@ -49,8 +49,20 @@ private const val MAX_STEPS = 32
 /** 一次整理最多带几个对话的块；超出的留给下一次，免得一次请求塞爆 */
 private const val MAX_CONVERSATIONS_PER_RUN = 8
 
-/** 一次请求最多带多少轮。块超过这个数就切成几批，全部成功才把块标成已整理 */
-private const val MAX_TURNS_PER_UNIT = 32
+/**
+ * 一次请求最多带多少轮。块超过这个数就均分成几批，全部成功才把块标成已整理。
+ *
+ * 取值看的是步数余量：实测约 0.34 步/轮，48 轮大约 16 步，离 [MAX_STEPS] 还有一倍。
+ */
+internal const val MAX_TURNS_PER_UNIT = 48
+
+/**
+ * 块里某一天不够这么多轮，就当小尾巴并回最大的那天。
+ *
+ * 一条 recall 条目通常对应两三轮对话，不到 8 轮的一天最多提炼出一两条，
+ * 为它单独跑一次整理（还要整份重发记忆库）完全不划算。
+ */
+internal const val SMALL_TAIL_TURNS = 8
 
 private const val USER_MESSAGE_LENGTH = 8000
 private const val ASSISTANT_MESSAGE_LENGTH = 2000
@@ -313,18 +325,20 @@ class MemoryConsolidator(
     }
 
     /**
-     * 把待整理的块排成一次性的整理单元：同一天的块合在一起，超过 [MAX_TURNS_PER_UNIT] 轮再切开。
+     * 把待整理的块排成一次性的整理单元：同一个块内按天分开，超过 [MAX_TURNS_PER_UNIT] 轮再均分。
      *
      * 跨天的块按每一轮的发言日期拆到各自的日期里，这样 recall 条目的日期能对上，
-     * 而不用让模型自己推算"这段是哪天的"。
+     * 而不用让模型自己推算"这段是哪天的"。拆出来只剩几轮的那天会并回同块最大的一天
+     * （见 [mergeTargets]）：为三两句轮单独跑一次整理，光重发记忆库就不划算。
      */
     private suspend fun buildUnits(
         memoryId: String,
         pending: List<MemoryBlock>,
         assistantIds: Set<Uuid>,
     ): List<DigestUnit> {
-        // (date, 块名) -> conversationId -> (conversation, turns)
-        val byUnit = mutableMapOf<Pair<LocalDate, String>, MutableMap<String, MutableList<MemoryTurn>>>()
+        // 块名 -> 对话 -> 日期 -> 轮次。块名唯一，中间一层通常只有一组，
+        // 按块归拢是为了合并小尾巴时能看见这个块一共有几天
+        val byBlock = mutableMapOf<String, MutableMap<String, MutableMap<LocalDate, MutableList<MemoryTurn>>>>()
         val conversations = mutableMapOf<String, Conversation>()
         for (block in pending) {
             val conversationId = block.conversationId ?: continue
@@ -339,22 +353,35 @@ class MemoryConsolidator(
             if (conversation.assistantId !in assistantIds) continue
             conversations[conversationId] = conversation
             val turns = turnsOf(messagesOf(conversation, block))
-            for (turn in turns) {
-                val key = turn.date() to block.name
-                byUnit.getOrPut(key) { mutableMapOf() }
-                    .getOrPut(conversationId) { mutableListOf() }
-                    .add(turn)
+            if (turns.isEmpty()) continue
+            val perDay = byBlock.getOrPut(block.name) { mutableMapOf() }
+                .getOrPut(conversationId) { mutableMapOf() }
+            for (turn in turns) perDay.getOrPut(turn.date()) { mutableListOf() }.add(turn)
+        }
+
+        // 一块里的轮次按「日期堆 → 合并小尾巴 → 均分」拆成切片
+        val slices = mutableListOf<DigestSlice>()
+        for ((blockName, perConversation) in byBlock) {
+            for ((conversationId, perDay) in perConversation) {
+                val targets = mergeTargets(perDay.mapValues { it.value.size })
+                val merged = mutableMapOf<LocalDate, MutableList<MemoryTurn>>()
+                for ((date, turns) in perDay) {
+                    merged.getOrPut(targets.getValue(date)) { mutableListOf() } += turns
+                }
+                for ((date, turns) in merged) {
+                    // 小尾巴并进来的轮次排在它们本来的位置上，别把顺序打乱
+                    val ordered = turns.sortedBy { it.messages.first().index }
+                    for (chunk in evenChunks(ordered)) {
+                        slices += DigestSlice(date, blockName, conversationId, chunk)
+                    }
+                }
             }
         }
 
         val units = mutableListOf<DigestUnit>()
-        val ordered = byUnit.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }))
-        for ((key, perConversation) in ordered) {
+        val ordered = slices.sortedWith(compareBy({ it.date }, { it.blockName }))
+        for ((key, group) in ordered.groupBy { it.date to it.blockName }) {
             val (date, blockName) = key
-            // 每个对话的轮次按上限切片；不同对话之间不混切，免得一次请求里指代混乱
-            val slices = perConversation.entries.flatMap { (conversationId, turns) ->
-                turns.chunked(MAX_TURNS_PER_UNIT).map { chunk -> conversationId to chunk }
-            }
             // 同一天同一块的不同对话尽量并进同一个单元，总量凑够上限再开下一个
             var current = mutableListOf<Pair<String, List<MemoryTurn>>>()
             var count = 0
@@ -368,10 +395,10 @@ class MemoryConsolidator(
                 current = mutableListOf()
                 count = 0
             }
-            for (slice in slices) {
-                if (count > 0 && count + slice.second.size > MAX_TURNS_PER_UNIT) flush()
-                current += slice
-                count += slice.second.size
+            for (slice in group) {
+                if (count > 0 && count + slice.turns.size > MAX_TURNS_PER_UNIT) flush()
+                current += slice.conversationId to slice.turns
+                count += slice.turns.size
             }
             flush()
         }
@@ -428,6 +455,63 @@ private class DigestUnit(
     val blockName: String,
     val conversations: List<MemoryConsolidationConversation>,
 )
+
+/** 一个块在某一天、某个对话里的一段轮次，还没合并成整理单元 */
+private class DigestSlice(
+    val date: LocalDate,
+    val blockName: String,
+    val conversationId: String,
+    val turns: List<MemoryTurn>,
+)
+
+/**
+ * 把 [items] 均分成若干份，每份不超过 [limit]。
+ *
+ * 硬切 48 的话，50 轮会切成 48 + 2：第二批只有两句，却要把整份记忆库重发一遍。
+ * 均分后每份一样大，份数不变，但不会留下没法提炼的碎片。
+ */
+internal fun <T> evenChunks(items: List<T>, limit: Int = MAX_TURNS_PER_UNIT): List<List<T>> {
+    if (items.isEmpty()) return emptyList()
+    if (items.size <= limit) return listOf(items)
+    val parts = (items.size + limit - 1) / limit
+    val base = items.size / parts
+    val extra = items.size % parts
+    val result = mutableListOf<List<T>>()
+    var start = 0
+    for (index in 0 until parts) {
+        val size = base + if (index < extra) 1 else 0
+        result += items.subList(start, start + size)
+        start += size
+    }
+    return result
+}
+
+/**
+ * 块内的小日期堆该并到哪一天：返回 日期 -> 目标日期（自己就是目标时映射到自己）。
+ *
+ * 两个条件同时满足才并：这一堆不到 [smallTail] 轮，并且并进最大的那堆之后仍然不超过
+ * [limit] 轮。少了后一条就是白并——并完照样要切，日期还盖歪了。
+ */
+internal fun <K> mergeTargets(
+    sizes: Map<K, Int>,
+    smallTail: Int = SMALL_TAIL_TURNS,
+    limit: Int = MAX_TURNS_PER_UNIT,
+): Map<K, K> {
+    val self = sizes.keys.associateWith { it }
+    if (sizes.size < 2) return self
+    val biggest = sizes.entries.sortedByDescending { it.value }.first()
+    var filled = biggest.value
+    val result = mutableMapOf<K, K>()
+    for ((key, size) in sizes.entries.sortedByDescending { it.value }) {
+        if (key != biggest.key && size < smallTail && filled + size <= limit) {
+            result[key] = biggest.key
+            filled += size
+        } else {
+            result[key] = key
+        }
+    }
+    return result
+}
 
 // 依次用记忆整理模型、快速模型，推理强度跟着用上的那个；整理要调用工具，都不支持时退回对话模型
 private fun Settings.consolidationModel(

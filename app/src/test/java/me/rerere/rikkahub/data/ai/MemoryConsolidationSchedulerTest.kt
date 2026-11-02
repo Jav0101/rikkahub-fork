@@ -117,7 +117,7 @@ class MemoryConsolidationSchedulerTest {
         },
         isAppVisible = { appVisible },
         idleDelay = 2.minutes,
-        maxPendingBlocks = 2,
+        minPendingBlocks = 2,
     )
 
     private fun MemoryConsolidationScheduler.finishTurn(
@@ -131,19 +131,19 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `turns in quick succession are consolidated once, after the chat goes idle`() = runTest {
+    fun `a single pending block waits for a second one`() = runTest {
         val scheduler = scheduler()
 
         scheduler.finishTurn(chat, pendingTurns = 1)
-        advanceTimeBy(1.minutes)
-        scheduler.finishTurn(chat, pendingTurns = 2)
-        advanceTimeBy(2.minutes - 1.seconds)
+        advanceTimeBy(30.minutes)
         assertTrue(worker.calls.isEmpty())
         val waiting = scheduler.statusOf(memoryId).first()
         assertEquals(1, waiting.pendingBlocks)
-        assertEquals(2, waiting.pendingTurns)
+        assertEquals(1, waiting.pendingTurns)
 
-        advanceTimeBy(2.seconds)
+        // 第二块落地才整理：两块一起消化，整份记忆库只重发一次
+        scheduler.finishTurn(chat, pendingTurns = 4, pendingBlocks = 2)
+        runCurrent()
 
         assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
         assertFalse(worker.calls.single().fullReview)
@@ -162,21 +162,15 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `leaving a conversation consolidates without waiting`() = runTest {
+    fun `leaving a conversation does not consolidate a single block`() = runTest {
         val scheduler = scheduler()
 
-        scheduler.onConversationLeft(otherChat.id)
         scheduler.finishTurn(chat, pendingTurns = 1)
         runCurrent()
-        assertTrue(worker.calls.isEmpty())
-
         scheduler.onConversationLeft(chat.id)
         runCurrent()
 
-        assertEquals(1, worker.calls.size)
-        // 已经整理过，原来的定时器不该再触发一次
-        advanceTimeBy(5.minutes)
-        assertEquals(1, worker.calls.size)
+        assertTrue(worker.calls.isEmpty())
     }
 
     @Test
@@ -194,58 +188,49 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `hiding the app consolidates pending turns without waiting`() = runTest {
+    fun `hiding the app does not consolidate a single block`() = runTest {
         val scheduler = scheduler()
 
-        scheduler.onAppHidden()
         scheduler.finishTurn(chat, pendingTurns = 1)
         runCurrent()
-        assertTrue(worker.calls.isEmpty())
-
         scheduler.onAppHidden()
         runCurrent()
 
-        assertEquals(1, worker.calls.size)
+        assertTrue(worker.calls.isEmpty())
         assertEquals(0, activeHolds)
     }
 
     @Test
-    fun `a turn that finishes while the app is hidden keeps the process alive until it is consolidated`() = runTest {
+    fun `a single block that finishes while the app is hidden releases the process at once`() = runTest {
+        val scheduler = scheduler()
+        appVisible = false
+
+        scheduler.finishTurn(chat, pendingTurns = 1)
+        runCurrent()
+
+        // 不够整理，没理由占着保活等下去
+        assertTrue(worker.calls.isEmpty())
+        assertEquals(1, totalHolds)
+        assertEquals(0, activeHolds)
+    }
+
+    @Test
+    fun `a second block that lands while the app is hidden keeps the process alive until it is consolidated`() = runTest {
         val scheduler = scheduler()
         appVisible = false
         worker.gate = CompletableDeferred()
 
         scheduler.finishTurn(chat, pendingTurns = 1)
-        // 还没查出有没有待整理的内容就先占住保活
-        assertEquals(1, activeHolds)
-        advanceTimeBy(2.minutes - 1.seconds)
-        // 和在前台时一样等空闲，等的时候一直占着
-        assertTrue(worker.calls.isEmpty())
-        assertEquals(1, activeHolds)
+        runCurrent()
+        assertEquals(0, activeHolds)
 
-        advanceTimeBy(2.seconds)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
+        runCurrent()
         assertEquals(1, worker.calls.size)
         assertTrue(activeHolds > 0)
 
         worker.gate!!.complete(Unit)
         runCurrent()
-        assertEquals(0, activeHolds)
-    }
-
-    @Test
-    fun `turns that finish in quick succession while the app is hidden are consolidated once`() = runTest {
-        val scheduler = scheduler()
-        appVisible = false
-
-        scheduler.finishTurn(chat, pendingTurns = 1)
-        advanceTimeBy(1.minutes)
-        scheduler.finishTurn(chat, pendingTurns = 2)
-        runCurrent()
-        // 前一次的保活随被顶掉的定时器放开，中间没有断过
-        assertEquals(1, activeHolds)
-        advanceTimeBy(2.minutes + 1.seconds)
-
-        assertEquals(1, worker.calls.size)
         assertEquals(0, activeHolds)
     }
 
@@ -278,9 +263,10 @@ class MemoryConsolidationSchedulerTest {
     fun `one run covers every pending conversation of the store`() = runTest {
         val scheduler = scheduler()
 
+        // 两个对话各一块，凑够门槛，一起整理
         scheduler.finishTurn(chat, pendingTurns = 1)
         scheduler.finishTurn(otherChat, pendingTurns = 1)
-        advanceTimeBy(2.minutes + 1.seconds)
+        runCurrent()
 
         assertEquals(listOf(setOf(chat.id, otherChat.id)), worker.calls.map { it.conversationIds })
     }
@@ -290,13 +276,13 @@ class MemoryConsolidationSchedulerTest {
         val scheduler = scheduler()
         worker.failure = IllegalStateException("model unavailable")
 
-        scheduler.finishTurn(chat, pendingTurns = 3)
-        advanceTimeBy(10.minutes)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
+        runCurrent()
 
         assertEquals(1, worker.calls.size)
         val status = scheduler.statusOf(memoryId).first()
         assertEquals("model unavailable", status.lastRun?.error)
-        assertEquals(1, status.pendingBlocks)
+        assertEquals(2, status.pendingBlocks)
         assertEquals(3, status.pendingTurns)
         assertFalse(status.running)
 
@@ -308,12 +294,12 @@ class MemoryConsolidationSchedulerTest {
 
         // 又聊了几轮也不重试：内容没变，失败了就是失败了，等用户手动来
         worker.failure = null
-        scheduler.finishTurn(chat, pendingTurns = 4)
+        scheduler.finishTurn(chat, pendingTurns = 4, pendingBlocks = 2)
         runCurrent()
         assertEquals(1, worker.calls.size)
 
         // 压缩出了新块才算内容变了，这时允许自动重试
-        worker.blocks[chat.id] = 2
+        worker.blocks[chat.id] = 3
         scheduler.onBlockCreated(chat)
         runCurrent()
         assertEquals(2, worker.calls.size)
@@ -321,7 +307,7 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `turns that finish during a run are consolidated in a later run`() = runTest {
+    fun `blocks that land during a run are consolidated in a later run`() = runTest {
         val scheduler = scheduler()
         worker.gate = CompletableDeferred()
 
@@ -329,11 +315,13 @@ class MemoryConsolidationSchedulerTest {
         runCurrent()
         assertTrue(scheduler.statusOf(memoryId).first().running)
 
-        worker.pending[otherChat.id] = 1
+        // 整理期间另一个对话攒够了两块
+        worker.pending[otherChat.id] = 2
+        worker.blocks[otherChat.id] = 2
         worker.gate!!.complete(Unit)
         runCurrent()
         assertFalse(scheduler.statusOf(memoryId).first().running)
-        assertEquals(1, scheduler.statusOf(memoryId).first().pendingTurns)
+        assertEquals(2, scheduler.statusOf(memoryId).first().pendingTurns)
 
         advanceTimeBy(2.minutes + 1.seconds)
 
@@ -354,10 +342,8 @@ class MemoryConsolidationSchedulerTest {
 
         worker.scanGate!!.complete(Unit)
         runCurrent()
+        // 没跟着这一批被整理，但也没丢：还在待整理里，等它自己的块够门槛再处理
         assertEquals(1, scheduler.statusOf(memoryId).first().pendingTurns)
-        advanceTimeBy(2.minutes + 1.seconds)
-
-        assertEquals(listOf(setOf(chat.id), setOf(otherChat.id)), worker.calls.map { it.conversationIds })
     }
 
     @Test
@@ -390,22 +376,37 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
-    fun `pending conversations found at startup are consolidated after the idle delay`() = runTest {
+    fun `a single block found at startup stays pending`() = runTest {
         val scheduler = scheduler()
         worker.pending[chat.id] = 2
 
         scheduler.resumePending()
         assertEquals(2, scheduler.statusOf(memoryId).first().pendingTurns)
+        advanceTimeBy(30.minutes)
+
+        assertTrue(worker.calls.isEmpty())
+    }
+
+    @Test
+    fun `pending blocks found at startup are consolidated after the idle delay`() = runTest {
+        val scheduler = scheduler()
+        worker.pending[chat.id] = 2
+        worker.blocks[chat.id] = 2
+
+        scheduler.resumePending()
+        assertEquals(2, scheduler.statusOf(memoryId).first().pendingBlocks)
         advanceTimeBy(2.minutes + 1.seconds)
 
         assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
     }
 
     @Test
-    fun `startup resumes every memory store that has pending conversations`() = runTest {
+    fun `startup resumes every memory store that has pending blocks`() = runTest {
         val scheduler = scheduler()
         worker.pending[chat.id] = 2
+        worker.blocks[chat.id] = 2
         worker.pending[otherChat.id] = 1
+        worker.blocks[otherChat.id] = 2
         worker.memoryIdOf[otherChat.id] = "other memory"
 
         scheduler.resumePending()
@@ -442,14 +443,30 @@ class MemoryConsolidationSchedulerTest {
         worker.manual += otherChat.id
 
         scheduler.finishTurn(otherChat, pendingTurns = 1)
-        scheduler.finishTurn(chat, pendingTurns = 1)
-        advanceTimeBy(2.minutes + 1.seconds)
+        scheduler.finishTurn(chat, pendingTurns = 3, pendingBlocks = 2)
+        runCurrent()
 
         assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
         assertEquals(1, scheduler.statusOf(memoryId).first().pendingTurns)
         // 整理完重新查数据库时找到的也只是它，不会再排一次自动整理
         advanceTimeBy(10.minutes)
         assertEquals(1, worker.calls.size)
+    }
+
+    @Test
+    fun `the threshold counts blocks across conversations of the same store`() = runTest {
+        val scheduler = scheduler()
+
+        // 两个对话各一块：单独看都不够门槛，合起来就该整理
+        scheduler.finishTurn(chat, pendingTurns = 2)
+        runCurrent()
+        assertTrue(worker.calls.isEmpty())
+
+        scheduler.finishTurn(otherChat, pendingTurns = 2)
+        runCurrent()
+
+        assertEquals(1, worker.calls.size)
+        assertEquals(setOf(chat.id, otherChat.id), worker.calls.single().conversationIds)
     }
 
     @Test

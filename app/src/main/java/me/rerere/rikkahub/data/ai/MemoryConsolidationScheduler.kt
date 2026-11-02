@@ -112,8 +112,11 @@ fun interface MemoryDreamKeepAlive {
 }
 
 /**
- * 决定什么时候整理记忆：对话空闲一段时间后、攒够待整理的块时、用户离开对话或切走应用时，或者用户手动触发。
+ * 决定什么时候整理记忆：攒够 [minPendingBlocks] 个待整理的块时自动整理，或者用户手动触发。
  * 助手关了自动整理时，它的对话只在用户手动触发时整理。
+ *
+ * 自动整理以「块」为单位起步：只有一个待整理的块时什么都不做，它照样全量注入主对话，
+ * 只是暂时不提炼成文件；等下一个块落地，两个块一起整理，省一次重发整份记忆库。
  *
  * 整理以记忆库为单位，一次覆盖这个记忆库下所有有新内容的对话；同一个记忆库同一时间只跑一次。
  */
@@ -124,8 +127,9 @@ class MemoryConsolidationScheduler(
     // 应用是否有界面在前台
     private val isAppVisible: () -> Boolean = { true },
     private val idleDelay: Duration = 2.minutes,
-    // 攒够几个待整理的块就不再等空闲。单位是块不是轮：一轮对话不会产生候选，压缩才产生
-    private val maxPendingBlocks: Int = 2,
+    // 自动整理的最低门槛：待整理的块少于这个数就整轮跳过，连模型都不问。
+    // 块留着照样全量注入，只是暂时不提炼；等下一块来了一起整理，省一次重发整份记忆库
+    private val minPendingBlocks: Int = 2,
     // 一次整理（自动或手动）的总时长上限：只防连接挂死这类故障，正常整理碰不到它。
     // 超时不是失败重试的开关：已推进的进度都在数据库里，没整理完的轮次保持待整理
     private val runTimeout: Duration = 20.minutes,
@@ -164,7 +168,6 @@ class MemoryConsolidationScheduler(
         // 所以趁它还在先把保活占住，一直占到这次整理结束
         val hold = if (isAppVisible()) null else keepAlive.acquire()
         scope.launch {
-            var handedOver = false
             try {
                 val item = worker.pendingOf(conversation)
                 if (item == null) {
@@ -175,14 +178,11 @@ class MemoryConsolidationScheduler(
                 }
                 markPending(item, newBlock)
                 if (!item.automatic) return@launch
-                if (item.blocks >= maxPendingBlocks) {
-                    runAutomatically(item.memoryId)
-                } else {
-                    restartTimer(item.memoryId, hold)
-                    handedOver = true
-                }
+                // 不足门槛就到此为止：块先挂着，等下一块来了一起整理。
+                // 这里不排定时器——排了也是空转，未整理的块本来就全量注入
+                if (readyToRun(item.memoryId)) runAutomatically(item.memoryId)
             } finally {
-                if (!handedOver) hold?.close()
+                hold?.close()
             }
         }
     }
@@ -192,12 +192,12 @@ class MemoryConsolidationScheduler(
         worker.markConsolidated(fork)
     }
 
-    /** 应用被切到后台：之后空闲计时不一定还能走完，有待整理的就现在开始 */
+    /** 应用被切到后台：之后空闲计时不一定还能走完，攒够块的就现在开始 */
     fun onAppHidden() {
         synchronized(lock) { pending.filterValues { it.hasAutomatic() }.keys.toList() }.forEach(::launchRun)
     }
 
-    /** 用户离开了对话，不会马上再有新消息，不用等到空闲 */
+    /** 用户离开了对话，不会马上再有新消息，攒够块的现在就开始 */
     fun onConversationLeft(conversationId: Uuid) {
         val memoryId = synchronized(lock) {
             pending.entries.firstOrNull { it.value[conversationId]?.automatic == true }?.key
@@ -209,7 +209,9 @@ class MemoryConsolidationScheduler(
     suspend fun resumePending() {
         // 每个记忆库各查各的：一起查再截断的话，对话少的记忆库会被对话多的挤掉
         worker.memoryIdsWithUpdates().forEach { memoryId ->
-            if (mergePending(memoryId, worker.findPending(memoryId))) restartTimer(memoryId)
+            if (mergePending(memoryId, worker.findPending(memoryId)) && readyToRun(memoryId)) {
+                restartTimer(memoryId)
+            }
         }
     }
 
@@ -255,7 +257,9 @@ class MemoryConsolidationScheduler(
         // 失败后不自动重试，免得模型一直出错时每次切走应用、离开对话都再调用一遍；
         // 待整理的内容留着，等下一轮对话结束或用户手动触发
         if (!manual && synchronized(lock) { memoryId in failed }) return null
-        if (!manual && pendingOf(memoryId, manual).isEmpty()) return null
+        // 不足门槛就什么都不做：一块也整理的话，压完切个后台、离开对话都会单独跑一次，
+        // 每次都得把整份记忆库重新发一遍。块留着照样全量注入，等下一块来了一起整理
+        if (!manual && !readyToRun(memoryId)) return null
 
         updateStatus(memoryId) { it.copy(running = true) }
         var run: MemoryConsolidationRun? = null
@@ -272,7 +276,8 @@ class MemoryConsolidationScheduler(
                     // 一批没推进任何对话（进度写不进数据库）就停下，否则同一批会一直被交给模型
                     val advanced = pass?.advancedConversations.orEmpty().isNotEmpty()
                     if (!manual || !advanced || pendingOf(memoryId, manual).isEmpty()) {
-                        if (automaticLeft) restartTimer(memoryId)
+                        // 剩下的够再跑一次才排定时器，否则排了也是空转
+                        if (automaticLeft && readyToRun(memoryId)) restartTimer(memoryId)
                         break
                     }
                     fullReview = false
@@ -328,8 +333,12 @@ class MemoryConsolidationScheduler(
     private fun pendingOf(memoryId: String, manual: Boolean): Map<Uuid, PendingMemoryConversation> =
         synchronized(lock) { pending[memoryId].orEmpty().filterValues { manual || it.automatic } }
 
-    // [hold] 交给定时器管：占到整理结束，定时器被取消或被新的顶掉时放开
-    private fun restartTimer(memoryId: String, hold: AutoCloseable? = null) {
+    /** 待整理的块够不够自动整理一次；不够就先挂着，等下一块来了一起整理 */
+    private fun readyToRun(memoryId: String): Boolean =
+        pendingOf(memoryId, manual = false).values.sumOf { it.blocks } >= minPendingBlocks
+
+    // 一次整理只能处理一批，剩下的等 [idleDelay] 再跑，免得连着把服务商打满
+    private fun restartTimer(memoryId: String) {
         val timer = scope.launch(start = CoroutineStart.LAZY) {
             delay(idleDelay)
             // 整理开始时会取消还在等的定时器，先把自己摘出来，免得被自己取消
@@ -337,7 +346,6 @@ class MemoryConsolidationScheduler(
             synchronized(lock) { if (timers[memoryId] === self) timers.remove(memoryId) }
             runAutomatically(memoryId)
         }
-        if (hold != null) timer.invokeOnCompletion { hold.close() }
         synchronized(lock) { timers.put(memoryId, timer) }?.cancel()
         timer.start()
     }
