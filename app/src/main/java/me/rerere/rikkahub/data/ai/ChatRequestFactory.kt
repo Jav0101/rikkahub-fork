@@ -19,6 +19,7 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryPrompt
+import me.rerere.rikkahub.data.ai.prompts.buildProactiveMemoryPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildRecallReminder
 import me.rerere.rikkahub.data.ai.prompts.buildRecentChatsPrompt
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
@@ -218,7 +219,10 @@ class ChatRequestFactory(
         messages: List<UIMessage>,
         instruction: String,
     ): TextGenerationResult {
-        val (requestMessages, params) = buildStep(turn, messages)
+        // 关掉缓存折扣的（多是中转站）走精简：不挂工具定义，记忆只给背景。
+        // 开着折扣的供应商前缀要和正常对话逐字节相同，缓存省下的比这几千 token 值钱
+        val lean = !turn.providerSetting.cacheHitDiscount
+        val (requestMessages, params) = buildStep(turn, messages, lean = lean)
         return withRetry(
             policy = turn.settings.retryPolicy(),
             onRetry = { Log.w(TAG, "Proactive request failed, retrying in ${it.delay}", it.cause) },
@@ -238,11 +242,15 @@ class ChatRequestFactory(
         }
     }
 
-    /** 一步请求实际发出的消息和参数；正常对话和压缩共用，二者的请求前缀必须一致才能命中提示词缓存 */
+    /** 一步请求实际发出的消息和参数；正常对话和压缩共用，二者的请求前缀必须一致才能命中提示词缓存。
+     *
+     * [lean] 只给主动消息用：不挂工具定义、不写记忆规则，前缀因此和正常对话不同——那条路径本来
+     * 也不指望命中缓存（能命中缓存的供应商走的是另一支）。 */
     private suspend fun buildStep(
         turn: ChatTurnContext,
         messages: List<UIMessage>,
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
+        lean: Boolean = false,
     ): StepRequest {
         val assistant = turn.assistant
         val requestMessages = buildList {
@@ -258,14 +266,20 @@ class ChatRequestFactory(
                 }
 
                 // 工具prompt（静态，放在记忆块之前；记忆块末尾的日记随压缩变化，越靠后缓存断点越晚）
-                turn.tools.forEach { tool ->
-                    appendLine()
-                    append(tool.systemPrompt(turn.model, messages))
+                if (!lean) {
+                    turn.tools.forEach { tool ->
+                        appendLine()
+                        append(tool.systemPrompt(turn.model, messages))
+                    }
                 }
                 // 记忆
                 if (assistant.enableMemory) {
                     appendLine()
-                    append(buildMemoryPrompt(turn.memories))
+                    // 主动消息没有工具也没有写入需求：只给背景，不给"怎么记"
+                    append(
+                        if (lean) buildProactiveMemoryPrompt(turn.memories)
+                        else buildMemoryPrompt(turn.memories)
+                    )
                 }
                 // 参考最近对话：工具在开关打开时才挂上，说明也跟着一起进；关掉时两者都不出现
                 if (assistant.enableRecentChatsReference) {
@@ -295,7 +309,9 @@ class ChatRequestFactory(
             temperature = assistant.temperature,
             topP = assistant.topP,
             maxTokens = assistant.maxTokens,
-            tools = turn.tools,
+            // 精简路径不挂工具：指令本来就要求不要调用，而这条路径没有工具执行循环，
+            // 真调了整条回复也会被丢弃，定义发过去纯是白花
+            tools = if (lean) emptyList() else turn.tools,
             reasoningLevel = assistant.reasoningLevel,
             customHeaders = buildList {
                 addAll(assistant.customHeaders)

@@ -182,7 +182,16 @@ fun List<MemoryFile>.groupByDirectory(): List<Pair<String, List<MemoryFile>>> =
         )
     )
         .groupBy { it.directory }
-        .toList()
+        .map { (directory, files) ->
+            // 日记倒序：越新的越靠上。压缩块按「日期-时分秒」命名，名字倒排就是时间倒排；
+            // 展开全部时，正在上下文里的那几块仍然留在顶部，不会一展开就被挤到列表末尾。
+            // 比的是去掉 .md 的名字：带上后缀时「2026-11-03.md」会排在同一天的块前面
+            directory to if (directory == MemoryFile.DIARY_DIR) {
+                files.sortedByDescending { it.name }
+            } else {
+                files
+            }
+        }
         .sortedWith(compareBy({ directoryOrder.orderOf(it.first) }, { it.first }))
 
 private fun memoryVersionOf(content: String): String =

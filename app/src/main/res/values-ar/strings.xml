@@ -1802,7 +1802,7 @@
   <string name="proactive_usage_title">إرفاق استخدام التطبيقات</string>
   <string name="proactive_usage_desc">يُخبر النموذج بما كنت تستخدمه مؤخرًا. يتطلب إذن الوصول إلى الاستخدام، ويُتخطى تلقائيًا بدونه</string>
   <string name="setting_provider_cache_discount">خصم ذاكرة التخزين المؤقت</string>
-  <string name="setting_provider_cache_discount_desc">مفعّل: ترسل الرسائل التلقائية السجل الكامل. معطّل: يُرسل موجه النظام وملخص الضغط وآخر الجولات فقط.</string>
+  <string name="setting_provider_cache_discount_desc">مفعّل: السجل الكامل مثل الطلب العادي ليعمل التخزين المؤقت. معطّل: الشخصية والذاكرة طويلة الأمد وأحدث ملخص وآخر 8 جولات فقط.</string>
   <string name="assistant_page_memory_injection_pending">%1$d قيد الانتظار</string>
   <string name="assistant_page_memory_injection_digested">%1$d مؤرشفة</string>
   <string name="assistant_page_memory_diary_expand">عرض %1$d أخرى</string>

@@ -1804,7 +1804,7 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="proactive_usage_title">앱 사용 정보 포함</string>
   <string name="proactive_usage_desc">최근에 무엇을 했는지 모델에게 알려줍니다. 사용 정보 접근 권한이 필요하며, 없으면 자동으로 생략됩니다</string>
   <string name="setting_provider_cache_discount">프롬프트 캐시 할인</string>
-  <string name="setting_provider_cache_discount_desc">켜짐: 자발적 메시지가 전체 기록을 전송. 꺼짐: 시스템 프롬프트, 압축 요약, 최근 몇 턴만 전송.</string>
+  <string name="setting_provider_cache_discount_desc">켜짐: 전체 기록. 일반 요청과 같은 앞부분이라 캐시가 적중. 꺼짐: 인격 설정, 장기 기억, 최신 요약, 최근 8턴만.</string>
   <string name="assistant_page_memory_injection_pending">미정리 %1$d개</string>
   <string name="assistant_page_memory_injection_digested">정리됨 %1$d개</string>
   <string name="assistant_page_memory_diary_expand">나머지 %1$d개 펼치기</string>

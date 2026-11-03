@@ -1804,7 +1804,7 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="proactive_usage_title">アプリの使用状況を含める</string>
   <string name="proactive_usage_desc">最近何を使っているかをモデルに伝えます。「使用状況へのアクセス」権限が必要で、未許可なら自動的に省略されます</string>
   <string name="setting_provider_cache_discount">プロンプトキャッシュ割引</string>
-  <string name="setting_provider_cache_discount_desc">オン：自発メッセージは全履歴を送信。オフ：システムプロンプト・圧縮要約・直近数ターンのみ。</string>
+  <string name="setting_provider_cache_discount_desc">オン：全履歴。通常のリクエストと同じ前方一致でキャッシュが効く。オフ：人格設定・長期記憶・最新の要約・直近8ターンのみ。</string>
   <string name="assistant_page_memory_injection_pending">未整理 %1$d 件</string>
   <string name="assistant_page_memory_injection_digested">整理済み %1$d 件</string>
   <string name="assistant_page_memory_diary_expand">残り %1$d 件を表示</string>

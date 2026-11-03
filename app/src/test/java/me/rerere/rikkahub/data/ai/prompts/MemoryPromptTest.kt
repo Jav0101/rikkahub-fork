@@ -109,6 +109,24 @@ class MemoryPromptTest {
     }
 
     @Test
+    fun `the proactive prompt carries the newest block only, and no write rules`() {
+        val todays = MemoryFile(MemoryFile.diaryPathOf(today), "- 今天的事\n", updatedAt = 0)
+        val prompt = buildProactiveMemoryPrompt(listOf(profile, food, older, diary, todays))
+
+        // 主动消息没有工具也不写记忆：规则、写入格式、文件清单都不给它
+        assertFalse(prompt.contains("## When to read"))
+        assertFalse(prompt.contains("## When to write"))
+        assertFalse(prompt.contains("## 写到哪里"))
+        assertFalse(prompt.contains("<memory_listing>"))
+        // 日记只给最新一块，不看预算也从新到旧——它要的是"最近在聊什么"
+        assertEquals(1, Regex("<diary ").findAll(prompt).count())
+        assertTrue(prompt.block("diary").contains("今天的事"))
+        assertFalse(prompt.contains("三天前的事"))
+        // 身份和偏好仍然整篇给
+        assertTrue(prompt.block("profile").contains("Name is Lin"))
+    }
+
+    @Test
     fun `consolidation input carries the memory state and each conversation's new turns`() {
         val conversation = MemoryConsolidationConversation(
             id = "c-1",
@@ -190,15 +208,15 @@ class MemoryPromptTest {
         val prompt = buildMemoryPrompt(listOf(profile), today)
 
         // 主对话不写 recall，也不判断"什么时候该记"
-        assertFalse(prompt.contains("Recall index"))
+        assertFalse(prompt.contains("## 召回库"))
         assertFalse(prompt.contains("## 写前判断"))
         assertFalse(prompt.contains("/recall.md"))
         assertFalse(prompt.contains("conversation_search"))
         // 它仍然知道怎么写文件
-        assertTrue(prompt.contains("## Where it goes"))
-        assertTrue(prompt.contains("## File structure"))
-        assertTrue(prompt.contains("## Only what the user said"))
-        assertTrue(prompt.contains("## Editing"))
+        assertTrue(prompt.contains("## 写到哪里"))
+        assertTrue(prompt.contains("## 文件形状"))
+        assertTrue(prompt.contains("## 只写用户说过的话"))
+        assertTrue(prompt.contains("## 怎么改"))
     }
 
     @Test
@@ -227,12 +245,20 @@ class MemoryPromptTest {
         val prompt = buildMemoryConsolidationPrompt(fullReview = false)
 
         assertTrue(prompt.contains("## 写前判断"))
-        assertTrue(prompt.contains("Recall index"))
+        assertTrue(prompt.contains("## 召回库"))
         assertTrue(prompt.contains("memory_append"))
-        assertTrue(prompt.contains("## Where it goes"))
+        assertTrue(prompt.contains("## 写到哪里"))
         // 只追加：不给它改写召回库的口子，后台的思考量才不会炸
         assertTrue(prompt.contains("只追加"))
         assertFalse(prompt.contains("memory_str_replace the old one"))
+        // 计划按「一周内会不会了结」分流：随手说的小打算进召回库，跨周推进的进文件
+        assertTrue(prompt.contains("不写长线计划和项目进度"))
+        assertTrue(prompt.contains("几天内会了结的小打算可以写"))
+        assertTrue(prompt.contains("几天内就会了结吗"))
+        assertTrue(prompt.contains("还要跨几周推进的计划"))
+        // 主题文件有结构，且是改写不是追加
+        assertTrue(prompt.contains("## 打算"))
+        assertTrue(prompt.contains("优先改写已有的那一行"))
     }
 
     @Test
@@ -268,6 +294,6 @@ class MemoryPromptTest {
         assertTrue(prompt.contains("Do not adopt this voice"))
         assertTrue(prompt.contains("Record only the user's side"))
         // 人设放在格式规则之前，免得压过规则
-        assertTrue(prompt.indexOf("<assistant_persona>") < prompt.indexOf("## Where it goes"))
+        assertTrue(prompt.indexOf("<assistant_persona>") < prompt.indexOf("## 写到哪里"))
     }
 }

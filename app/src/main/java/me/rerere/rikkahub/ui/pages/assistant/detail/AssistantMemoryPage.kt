@@ -445,6 +445,31 @@ private fun MemoryFilesTab(
             CardGroup(
                 title = { Text(memorySectionTitle(directory)) },
             ) {
+                // 日记倒序排，"更早的块"在下面：展开/收起的开关放在列表最前，
+                // 展开以后不用一路滑到卡片末尾才收得起来
+                if (canCollapse) {
+                    item(
+                        onClick = { showAllDiary = !showAllDiary },
+                        headlineContent = {
+                            Text(
+                                if (showAllDiary) {
+                                    stringResource(R.string.assistant_page_memory_diary_collapse)
+                                } else {
+                                    stringResource(
+                                        R.string.assistant_page_memory_diary_expand,
+                                        files.size - injectedFiles.size,
+                                    )
+                                }
+                            )
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = if (showAllDiary) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
+                                contentDescription = null,
+                            )
+                        },
+                    )
+                }
                 visible.fastForEach { memory ->
                     val injectedNow = isDiary && memory.path in injectedPaths
                     item(
@@ -498,29 +523,6 @@ private fun MemoryFilesTab(
                                     color = MaterialTheme.colorScheme.outline,
                                 )
                             }
-                        },
-                    )
-                }
-                if (canCollapse) {
-                    item(
-                        onClick = { showAllDiary = !showAllDiary },
-                        headlineContent = {
-                            Text(
-                                if (showAllDiary) {
-                                    stringResource(R.string.assistant_page_memory_diary_collapse)
-                                } else {
-                                    stringResource(
-                                        R.string.assistant_page_memory_diary_expand,
-                                        files.size - injectedFiles.size,
-                                    )
-                                }
-                            )
-                        },
-                        trailingContent = {
-                            Icon(
-                                imageVector = if (showAllDiary) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                                contentDescription = null,
-                            )
                         },
                     )
                 }

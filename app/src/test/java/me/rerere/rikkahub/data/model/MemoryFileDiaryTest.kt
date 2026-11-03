@@ -53,4 +53,29 @@ class MemoryFileDiaryTest {
         assertEquals(listOf("/diary/2026-10-21.md"), groups[1].second.map { it.path })
         assertEquals(listOf("/topics/food.md"), groups[2].second.map { it.path })
     }
+
+    @Test
+    fun `diary blocks are listed newest first`() {
+        val groups = listOf(
+            file("/diary/2026-10-30-091500.md"),
+            file("/diary/2026-11-03.md"),
+            file("/diary/2026-10-22-204512.md"),
+            file("/diary/2026-11-03-101530.md"),
+            file("/topics/food.md"),
+        ).groupByDirectory()
+
+        // 界面按时间倒序：越新的越靠上，展开全部时正在上下文里的那几块仍留在顶部
+        assertEquals("/diary", groups[0].first)
+        assertEquals(
+            listOf(
+                "/diary/2026-11-03-101530.md",
+                "/diary/2026-11-03.md",
+                "/diary/2026-10-30-091500.md",
+                "/diary/2026-10-22-204512.md",
+            ),
+            groups[0].second.map { it.path },
+        )
+        // 其他目录还是按名字正序
+        assertEquals(listOf("/topics/food.md"), groups[1].second.map { it.path })
+    }
 }

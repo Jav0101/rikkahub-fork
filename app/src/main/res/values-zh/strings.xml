@@ -1834,5 +1834,5 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="proactive_usage_title">附带应用使用情况</string>
   <string name="proactive_usage_desc">让模型知道你最近在用什么。需要「使用情况访问」权限，没授权就自动跳过</string>
   <string name="setting_provider_cache_discount">缓存命中折扣</string>
-  <string name="setting_provider_cache_discount_desc">开启：主动消息发送完整历史；关闭：只发系统提示词、压缩摘要和最近几轮。</string>
+  <string name="setting_provider_cache_discount_desc">开启：完整历史，前缀与正常对话一致，缓存命中最高；关闭：只带人格设定、长期记忆、最新摘要和最近 8 轮。</string>
 </resources>

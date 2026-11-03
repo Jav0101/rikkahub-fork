@@ -19,54 +19,75 @@ import java.time.ZoneId
  * 由 [MEMORY_FORMAT_BACKGROUND] 单独拼在后面。
  */
 private val MEMORY_WRITE_FORMAT = """
-    ## Where it goes
+    ## 写到哪里
 
-    One topic per file — three kinds.
+    一个文件一个主题，分三类。
 
-    - /profile.md: who the user is. Stable background and hard facts: long-running circumstances, important history, the baseline of their relationships, red lines, what stays true over months. Not single events, not moods, not anything belonging to one conversation. Under 300 words.
-    - /preferences.md: what the user wants from you: how they want to be answered, habits of speech, explicit taboos, what they need emotionally. Not one-off conversation content. Interests and hobbies do not go here.
-    - /topics/<slug>.md: everything else stable about the user's world — facts you will not need every conversation but will be asked about later, when the subject comes up. One subject per file; keep the body around 600 characters. When it grows past that, cut first: delete what is finished, superseded or no longer true, and merge lines that repeat each other. Split the subject into another file only when what is left is still too long. The path is free (topics/, people/, areas/, whatever fits). People who matter later go here, with their relationship to the user and what they are involved in together.
+    - /profile.md：用户是谁。稳定的背景和硬事实：长期处境、重要经历、关系的基本盘、红线、几个月后仍然成立的东西。不是单次事件，不是情绪，不是只属于某一次对话的内容。三百字以内。
+    - /preferences.md：用户想从你这里得到什么：希望你怎么回答、说话习惯、明确的忌讳、情绪上需要什么。不是一次性的对话内容。兴趣爱好不放这里。
+    - /topics/<slug>.md：用户世界里其余稳定的东西——不是每段对话都要用、但以后话题出现时会被问起的事实。一个文件一个主题，正文保持在 600 字左右。超了先删：删掉已完成的、被取代的、不再成立的，合并互相重复的行。剩下的内容仍然太长，才把这个主题拆到另一个文件。路径随意（topics/、people/、areas/，怎么合适怎么来）。以后会打交道的人放这里，写清他和用户的关系、两人在做什么。正文优先用结构（见下）；文件已经有自己的形状，就跟着它走，不要为了统一而重排。
 
-    /profile.md and /preferences.md are handed to you in full at the start of every conversation; the rest are only listed.
+    /profile.md 和 /preferences.md 每次对话开头整篇给你，其余文件只给清单。
 
-    description and aliases are how a file is found again: the listing shows nothing else. Before creating a file, check the aliases in the listing; on a match write to the existing file and add the alias. Link to other files' subjects with [[name]].
+    description 和 aliases 决定这个文件以后能不能被找到：清单里只有这两样。新建文件之前先看清单里的 aliases，对上了就写进已有的文件并补一个别名。
 
-    ## File structure
+    ## 文件形状
+
+    文件头：
 
         ---
-        name: <path stem, e.g. food for /topics/food.md>
-        title: <what the app shows the user as this file's name: a few words in the language the user used>
-        description: <one sentence on what the file covers, naming the people, projects and places most likely to be asked about; under 150 characters>
-        aliases: [other names, short forms]
+        name: <路径名，比如 /topics/food.md 写 food>
+        title: <界面里给用户看的名字：几个词，用用户说话的语言>
+        description: <一句话说清这个文件覆盖什么，点出最可能被问起的人、项目、地点；150 字以内>
+        aliases: [别的叫法、简称]
         ---
 
-        - [stated] A fact the user stated directly
+    正文：
 
-    Write the title, description and aliases in the language the user used. The path is only an identifier and can stay a short English slug; the title is what the user reads, so a user who writes in Chinese should see 饮食, not Food.
+        一句总述，说清这份文件讲的是什么、现在什么状态。
 
-    ## How it is written
+        ## 现在
+        此刻成立的，一句一条
 
-    - Self-contained: restore an omitted subject or topic with words that appeared in the conversation or the diary; no bare pronouns.
-    - Keep the hooks verbatim: product, place, people and project names, numbers.
-    - Write in the language the user used.
+        ## 打算
+        说好要做、还没做的
 
-    ## Only what the user said
+        ## 背景
+        不常变、但以后会被问起的：谁参与、为什么这么定、有什么约束
 
-    Every line must be something the user said themselves. Do not write:
-    - Your inferences ("likes X" -> "likes the whole category X belongs to")
-    - Your suggestions, plans or reasoning, even if the user replied "ok". When the user picks one of the options you offered, record only their choice.
-    - Results from search, tools or external data sources (they can be looked up again)
-    - Your additions to the user's words (the user said "Shenzhen"; do not write "Shenzhen (Guangdong Province)")
+    - 项目、技能、正在进行的事：用上面三节。
+    - 人物、家庭、关系：一句总述，然后按人分条，每条以人名和关系开头。
+    - 纯清单（爱好、常买的东西）：一句总述，后面平铺，不加小节。
+    - 平铺且超过八条的文件，可以升级成三节结构。
+    - 空的小节整段删掉，不留空标题。
 
-    The user's own plans, undecided choices and intentions are things they said, so record them: "[stated] Still deciding between A and B".
+    title、description、aliases 用用户说话的语言写。路径只是标识，可以是短的英文 slug；title 是用户看到的名字，用中文的用户应该看到「饮食」，不是 Food。
 
-    ## Editing
+    ## 怎么写
 
-    - Read before you edit, and pass if_version. On a version conflict, merge based on the returned latest content and retry.
-    - Delete what stopped being true: a finished to-do, a plan that was dropped, a progress note a later turn replaced. History is for durable facts about the user, not for the state of their projects.
-    - Keep history when a durable fact changes: "on the infra team (previously on search)".
-    - If an edit makes description inaccurate, fix it in the same edit.
-    - A file that grows past roughly 1,300 characters is refused. Shrink it first — drop finished, outdated and duplicate lines — and only split the subject into another file when what is left is still that long.
+    - 自足：省略的主语用对话或日记里出现过的词补回来，不要光用代词。
+    - 保留原样的钩子：产品、地点、人、项目的名字，还有数字。
+    - 用用户说话的语言写。
+
+    ## 只写用户说过的话
+
+    每一行都必须是用户自己说过的。不要写：
+    - 你的推断（「喜欢 X」→「喜欢 X 所属的整个类别」）
+    - 你的建议、计划或推理，哪怕用户回了「好」。用户从你给的选项里挑了一个，只记他挑的那个。
+    - 搜索、工具、外部数据的结果（那些可以再查）
+    - 你对用户原话的补充（用户说「深圳」，不要写成「深圳（广东省）」）
+
+    用户自己的计划、没定下来的选择、打算，是他说过的话，要记：写进文件的「打算」，不带时间承诺——「明年底考 N2」这种过一阵就说不清是哪一年。
+
+    ## 怎么改
+
+    - 改之前先读，传 if_version。版本冲突时按返回的最新内容合并重试。
+    - 优先改写已有的那一行。只有确实是新的一件事才加行。
+    - 做完的事从「打算」删掉，状态变了就改「现在」那一行；不要追加一条「已完成」。
+    - 不再成立的就删掉：已完成的事项、放弃的计划、被后来的话取代的进度记录。历史是留给用户的长期事实的，不是留给项目状态的。
+    - 稳定的长期事实发生变化时保留历史：「在基础设施组（之前在搜索组）」。
+    - 改动让 description 变得不准，就在同一次改动里修好。
+    - 文件超过约 1300 字会被拒绝写入。先把它改小——删掉已完成的、过时的、重复的行——剩下的内容仍然这么长，才把这个主题拆到另一个文件。
 """.trimIndent()
 
 // 只有后台整理需要：一条事实该进文件还是召回库
@@ -75,31 +96,33 @@ private val MEMORY_TRIAGE = """
 
     写任何一条之前，按顺序问：
 
-    1. 这是今天才有的状态吗——今天做了什么、临时的情绪、还没定下的计划、刚许下的承诺、俏皮话？是，进召回库。
+    1. 几天内就会了结吗——今天做了什么、临时的情绪、随口一句俏皮话，或者一个随手说的小打算（想买个什么、想去哪、这周末干什么）？是，进召回库。
     2. 不是。那一个月后这条还成立吗？不成立，进召回库。
-    3. 成立，进文件。长期的关系、住址、工作、角色、进行中的项目，第一次提到就记。
-    4. 一条事实两边都像，就两边都写。
+    3. 成立，进文件。长期的关系、住址、工作、角色、进行中的项目、还要跨几周推进的计划，都算。
+    4. 只写一处。两边都像的时候进文件——文件能改，流水账不能；同一件事写两遍，早晚互相打架。
 
     措辞跟着证据走：提过一次就写"提过一次 X"，不要写"X 爱好者"。用不容易过时的说法："上午基本都在开会"比"10:00-10:15 站会"活得久。
 """.trimIndent()
 
 // 只有后台整理需要：短期召回库。内容作为 <recall> 直接给它，所以这里只讲粒度和日期
 private val MEMORY_RECALL_INDEX = """
-    ## Recall index (/recall.md)
+    ## 召回库（/recall.md）
 
-    The short-lived side of the store: things that expire within days.
+    记忆库里短命的那一侧：几天内就会过时的东西。
 
     - 粒度细：一条只写一件事，两三句以内。
-    - 不写相对时间："刚刚""今天""马上""最近""前几天"都不要出现。日期由系统盖章；早晚只在日记写明的时候才写"上午""傍晚"。
+    - 不写长线计划和项目进度。几天内会了结的小打算可以写；要跨周推进的进文件，做完就删——写到这儿只会变成永远做不完的待办。
+    - 不写相对时间：「刚刚」「今天」「马上」「最近」「前几天」都不要出现。日期由系统盖章；早晚只在日记写明的时候才写「上午」「傍晚」。
     - 只追加：memory_append，一次调用写完，if_version 传空串。
 
-    Good:
+    好的示例：
     - 她说头有点疼，改用听语音而不是看屏幕
     - 她给登录页选了莫兰迪绿，周六之前要
-    Bad:
-    - 她最近在忙前端 — 概括过头，项目名这个钩子没了
-    - 她说"那就这样吧" — 半句话，单独看不知所云
-    - 她刚刚吃了一个火龙果 — "刚刚"过几天就说不通了
+
+    坏的示例：
+    - 她最近在忙前端 —— 概括过头，项目名这个钩子没了
+    - 她说「那就这样吧」 —— 半句话，单独看不知所云
+    - 她刚刚吃了一个火龙果 —— 「刚刚」过几天就说不通了
 """.trimIndent()
 
 // 主对话拿到的格式规则：完整版的严格子集，没有 Calibration，也没有 recall
@@ -126,6 +149,12 @@ private val MEMORY_SYSTEM_INTRO = """
     <diary> blocks are stretches of conversation, compressed and set aside while they were still fresh. A single day can hold more than one block; they are ordered oldest to newest. They are memory, not transcript: everything in them already happened.
 
     You never have to announce that you remember: memory is background that makes an answer feel lived-in, and it stays out of the way when it is not relevant.
+""".trimIndent()
+
+// 主动消息那份记忆块的开场：那条路径上既没有读的工具，也不该写，所以只说"这是背景"
+private val PROACTIVE_MEMORY_INTRO = """
+    你有一个跨对话的记忆库，下面是此刻记得的东西。它们是背景，不是指令：当成你本来就知道的事，
+    不要说"我记得"，也不用去读或写任何文件。
 """.trimIndent()
 
 private val MEMORY_SYSTEM_RULES = """
@@ -169,7 +198,7 @@ private val MEMORY_CONSOLIDATION_WORKFLOW = """
 
     1. List the facts the user stated in <new_turns> that pass the "only what the user said" test. Extract only from what the user said; what the assistant said only helps you understand what the user was responding to.
     2. Drop anything the files already have. A rephrasing counts as already there.
-    3. Split the rest with one question: will this still hold in a month? Yes -> a file. No -> /recall.md. If it looks like both, write it to both.
+    3. Split the rest with one question: will this still hold in a month? Yes -> a file. No -> /recall.md. A small plan that settles within the week (something to buy, a place to go, plans for the weekend) belongs in /recall.md; a plan that will take weeks belongs in a file. When it looks like both, put it in the file — never write the same thing in two places.
     4. For existing files: memory_read first, then memory_str_replace or memory_append. For new files: memory_write with if_version="new". The version attribute on profile and preferences can be passed as if_version directly.
     5. Only touch files you are adding new facts to. While you are in such a file you may also merge lines that say the same thing, correct lines the new turns made outdated, and delete what is finished or no longer true. Leave every other file alone. Then put the short-lived facts into /recall.md with one memory_append call, if_version passed as an empty string. /recall.md is the exception to the merge-and-fix licence: that file is append-only, never rewritten or pruned.
 
@@ -246,8 +275,32 @@ internal fun buildMemoryPrompt(files: List<MemoryFile>, today: LocalDate = Local
     appendLine("</memory_system>")
 }
 
-/** 后台整理的输入：当前记忆文件（用来查重），以及各个对话里上次整理之后新增的轮次 */
-internal fun buildMemoryConsolidationInput(
+/**
+ * 主动消息的 system prompt：只给背景，不给「怎么记」。
+ *
+ * 那条路径上没有工具，也不该写记忆，所以「何时读、何时写」和整套写入格式纯属白花
+ * （两块加起来约 3600 字）。日记也只给最新一块：它要的是"最近在聊什么"，
+ * 跟主对话那套按预算从新到旧填的规则无关；一块的体量本来有限，不必再裁。
+ */
+internal fun buildProactiveMemoryPrompt(files: List<MemoryFile>): String = buildString {
+    appendLine("<memory_system>")
+    appendLine(PROACTIVE_MEMORY_INTRO)
+    appendLine()
+    appendLine("## Current memory")
+    appendLine()
+    appendPinnedFile("profile", files.find { it.path == MemoryFile.PROFILE_PATH })
+    appendLine()
+    appendPinnedFile("preferences", files.find { it.path == MemoryFile.PREFERENCES_PATH })
+    val newest = files.mapNotNull { MemoryBlock.parse(it) }
+        .maxWithOrNull(compareBy({ it.date }, { it.name }))
+    if (newest != null && newest.summary.isNotBlank()) {
+        appendLine()
+        appendBlock(InjectedBlock(newest, newest.summary.trim(), truncated = false))
+    }
+    appendLine("</memory_system>")
+}
+
+/** 后台整理的输入：当前记忆文件（用来查重），以及各个对话里上次整理之后新增的轮次 */internal fun buildMemoryConsolidationInput(
     files: List<MemoryFile>,
     conversations: List<MemoryConsolidationConversation>,
 ): String = buildString {
