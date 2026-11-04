@@ -329,6 +329,17 @@ class SettingsStore internal constructor(
         updateAssistant(assistantId) { it.copy(enableWebSearch = enabled) }
     }
 
+    /** 主动消息带过一次天气：记下时间、当天和次数，下一次据此判断能不能再带 */
+    suspend fun updateAssistantProactiveWeatherUsed(assistantId: Uuid, lastAt: Long, day: String, count: Int) {
+        updateAssistant(assistantId) {
+            it.copy(
+                proactiveWeatherLastAt = lastAt,
+                proactiveWeatherDay = day,
+                proactiveWeatherCount = count,
+            )
+        }
+    }
+
     suspend fun updateAssistantMcpServers(assistantId: Uuid, mcpServers: Set<Uuid>) {
         updateAssistant(assistantId) { it.copy(mcpServers = mcpServers) }
     }

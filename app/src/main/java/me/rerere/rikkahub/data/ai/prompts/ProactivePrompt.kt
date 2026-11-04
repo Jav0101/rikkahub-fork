@@ -22,6 +22,7 @@ internal fun buildProactiveInstruction(
     minutesSinceUserMessage: Long?,
     minutesSinceAssistantMessage: Long?,
     usage: ProactiveUsage? = null,
+    weather: String? = null,
 ): String = buildString {
     append("[自动触发] 现在 ")
     append(now.format(CLOCK_FORMAT))
@@ -49,6 +50,12 @@ internal fun buildProactiveInstruction(
         append("）")
         usage.foregroundApp?.let { append("，现在在用 $it") }
         appendLine("。")
+    }
+    // 天气只给数值和现象：地名、坐标都留在本机，提示词里一个字都不出现
+    if (!weather.isNullOrBlank()) {
+        append("天气 ")
+        append(weather.trim())
+        appendLine()
     }
     appendLine()
     appendLine("你可以开口，也可以不开口。")

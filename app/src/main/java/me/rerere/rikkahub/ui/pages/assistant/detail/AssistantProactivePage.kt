@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +51,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalTime
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.WEATHER_CITIES
 import me.rerere.rikkahub.data.ai.dndWindow
+import me.rerere.rikkahub.data.ai.parseWeatherPlace
+import me.rerere.rikkahub.data.ai.weatherPlaceLabel
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -135,6 +142,7 @@ private fun ProactiveContent(
                     supportingContent = { Text(stringResource(R.string.proactive_usage_desc)) },
                 )
             }
+            WeatherCard(assistant = assistant, onUpdate = onUpdate)
             DndCard(assistant = assistant, onUpdate = onUpdate)
         }
     }
@@ -346,4 +354,122 @@ private fun BackgroundRestrictedCard() {
             supportingContent = { Text(stringResource(R.string.proactive_restricted_desc)) },
         )
     }
+}
+
+/**
+ * 主动消息附带天气。
+ *
+ * 开关只是「允许带」，具体这一次带不带还要过频率闸门（每 3 小时、每天 3 次），
+ * 那道闸门在发消息的链路里判断，这里只管配置。
+ *
+ * 地点给模型看的结果里不会出现地名：选择城市只是在本机换算成坐标拿去查天气。
+ */
+@Composable
+private fun WeatherCard(assistant: Assistant, onUpdate: (Assistant) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    CardGroup {
+        switchItem(
+            checked = assistant.proactiveWeather,
+            onCheckedChange = { onUpdate(assistant.copy(proactiveWeather = it)) },
+            headlineContent = { Text(stringResource(R.string.proactive_weather_title)) },
+            supportingContent = { Text(stringResource(R.string.proactive_weather_desc)) },
+        )
+        if (assistant.proactiveWeather) {
+            item(
+                onClick = { picking = true },
+                headlineContent = { Text(stringResource(R.string.proactive_weather_place)) },
+                supportingContent = { Text(stringResource(R.string.proactive_weather_limits)) },
+                trailingContent = {
+                    Text(
+                        text = weatherPlaceLabel(assistant.proactiveWeatherPlace)
+                            ?: stringResource(R.string.proactive_weather_unset),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                },
+            )
+        }
+    }
+
+    if (picking) {
+        WeatherPlaceDialog(
+            onDismiss = { picking = false },
+            onPick = { place ->
+                onUpdate(assistant.copy(proactiveWeatherPlace = place))
+                picking = false
+            },
+        )
+    }
+}
+
+/** 选城市：内置表 + 手输经纬度。不走地理编码接口（那个实测要四秒，还多一次可能失败的网络请求） */
+@Composable
+private fun WeatherPlaceDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var manual by remember { mutableStateOf("") }
+    val cities = remember(query) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            WEATHER_CITIES
+        } else {
+            WEATHER_CITIES.filter { it.name.contains(q) || it.key.contains(q, ignoreCase = true) }
+        }
+    }
+    val manualPlace = parseWeatherPlace(manual)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.proactive_weather_pick)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.proactive_weather_search)) },
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 200.dp)) {
+                    items(cities, key = { it.key }) { city ->
+                        TextButton(
+                            onClick = { onPick(city.key) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(text = city.name)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = manual,
+                    onValueChange = { manual = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.proactive_weather_manual)) },
+                    supportingText = {
+                        Text(
+                            text = if (manual.isNotBlank() && manualPlace == null) {
+                                stringResource(R.string.proactive_weather_manual_invalid)
+                            } else {
+                                stringResource(R.string.proactive_weather_manual_hint)
+                            },
+                        )
+                    },
+                    isError = manual.isNotBlank() && manualPlace == null,
+                )
+                if (manualPlace != null) {
+                    TextButton(
+                        onClick = { onPick(manual.trim()) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.confirm))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }

@@ -23,4 +23,12 @@ sealed class AppEvent {
         val senderName: String,
         val contentPreview: String?,
     ) : AppEvent()
+
+    /**
+     * 用户刚发出一条消息，[assistantId] 是这个对话所属的助手。
+     *
+     * 主动消息的间隔从「上一次触发」算起，用户插一句话不会让它顺延，于是常出现刚聊完不久
+     * 又被问一句。调度器收到这条事件就把待定的那次推到重新抽的间隔之后。
+     */
+    data class UserMessageSent(val assistantId: Uuid) : AppEvent()
 }

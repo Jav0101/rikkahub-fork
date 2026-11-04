@@ -60,6 +60,11 @@ data class Assistant(
     val proactiveDndStart: String = "23:00", // 免打扰开始，HH:mm
     val proactiveDndEnd: String = "08:00", // 免打扰结束，HH:mm
     val proactiveIncludeUsage: Boolean = true, // 主动消息是否附带今日应用使用情况
+    val proactiveWeather: Boolean = false, // 主动消息是否附带天气
+    val proactiveWeatherPlace: String = "", // 天气地点：内置城市 key，或「纬度,经度」；空表示没设
+    val proactiveWeatherLastAt: Long = 0, // 上一次附带天气的时间（epoch millis），0 表示从未带过
+    val proactiveWeatherDay: String = "", // 上次附带那天的日期（yyyy-MM-dd），配合次数做每日上限
+    val proactiveWeatherCount: Int = 0, // 上次附带那天的已用次数
 )
 
 @Serializable

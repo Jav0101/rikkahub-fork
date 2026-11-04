@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.OnnxEmbedder
+import me.rerere.rikkahub.data.ai.ProactiveWeatherProvider
 import me.rerere.rikkahub.data.ai.RecallVector
 import me.rerere.rikkahub.data.ai.RecallVectorStore
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
@@ -144,6 +145,9 @@ val appModule = module {
         )
     }
 
+    // 主动消息的天气：一个带超时和缓存的取数器，失败就返回 null，不影响消息本身
+    single { ProactiveWeatherProvider(client = get()) }
+
     single {
         ChatService(
             context = get(),
@@ -158,7 +162,8 @@ val appModule = module {
             mcpManager = get(),
             filesManager = get(),
             folderRepository = get(),
-            memoryRepository = get()
+            memoryRepository = get(),
+            proactiveWeather = get(),
         )
     }
 

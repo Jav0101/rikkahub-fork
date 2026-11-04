@@ -51,10 +51,14 @@ import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.PROACTIVE_USER_IDLE_MINUTES
+import me.rerere.rikkahub.data.ai.ProactiveWeatherProvider
 import me.rerere.rikkahub.data.ai.loadProactiveUsage
 import me.rerere.rikkahub.data.ai.minutesSinceLatestUserMessage
+import me.rerere.rikkahub.data.ai.parseWeatherPlace
 import me.rerere.rikkahub.data.ai.shouldAutoTranslateReasoning
 import me.rerere.rikkahub.data.ai.TranslationHandler
+import me.rerere.rikkahub.data.ai.weatherGateAfterSend
+import me.rerere.rikkahub.data.ai.weatherGateAllows
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
@@ -106,6 +110,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import kotlin.uuid.Uuid
+import java.time.LocalDate
 import java.time.ZonedDateTime
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -146,6 +151,7 @@ class ChatService(
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
     private val memoryRepository: MemoryRepository,
+    private val proactiveWeather: ProactiveWeatherProvider,
 ) {
     /** 一轮生成的结果 */
     private sealed interface TurnResult {
@@ -475,6 +481,8 @@ class ChatService(
                 }
                 session.flush()
                 session.submittingMessage = null
+                // 用户开口了：主动消息的倒计时从这一刻重新起算，否则刚聊完十几分钟就可能被问一句
+                appEventBus.tryEmit(AppEvent.UserMessageSent(assistant.id))
 
                 // 开始补全
                 val result = if (queued.answer) runTurn(session) else null
@@ -1030,6 +1038,21 @@ class ChatService(
                 val lastSpeaker = conversation.messageNodes
                     .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }?.currentMessage
                 val usage = if (assistant.proactiveIncludeUsage) loadProactiveUsage(context) else null
+                // 天气：开关 + 地点都设了、而且离上次够久才去取。取不到就当没有，不拦这条消息
+                val weather = if (
+                    assistant.proactiveWeather &&
+                    weatherGateAllows(
+                        lastAt = assistant.proactiveWeatherLastAt,
+                        lastDay = assistant.proactiveWeatherDay,
+                        count = assistant.proactiveWeatherCount,
+                        nowMillis = System.currentTimeMillis(),
+                        today = LocalDate.now(),
+                    )
+                ) {
+                    parseWeatherPlace(assistant.proactiveWeatherPlace)?.let { proactiveWeather.load(it) }
+                } else {
+                    null
+                }
                 val instruction = buildProactiveInstruction(
                     now = ZonedDateTime.now(),
                     minutesSinceUserMessage = lastUser
@@ -1037,6 +1060,7 @@ class ChatService(
                     minutesSinceAssistantMessage = lastSpeaker
                         ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
                     usage = usage,
+                    weather = weather,
                 )
 
                 val startedAt = TimeSource.Monotonic.markNow()
@@ -1074,6 +1098,24 @@ class ChatService(
                     }
                 } ?: return@withLoadedSession false
                 session.flush()
+
+                // 只有真带上了才记一次额度：模型回 PASS 的那次不该消耗
+                if (weather != null) {
+                    val state = weatherGateAfterSend(
+                        lastDay = assistant.proactiveWeatherDay,
+                        count = assistant.proactiveWeatherCount,
+                        nowMillis = System.currentTimeMillis(),
+                        today = LocalDate.now(),
+                    )
+                    runCatching {
+                        settingsStore.updateAssistantProactiveWeatherUsed(
+                            assistantId = assistant.id,
+                            lastAt = state.lastAt,
+                            day = state.day,
+                            count = state.count,
+                        )
+                    }.onFailure { Log.w(TAG, "record proactive weather usage failed", it) }
+                }
 
                 notifyProactiveMessage(
                     conversationId = updated.id,

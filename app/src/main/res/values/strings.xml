@@ -1818,7 +1818,7 @@
   <string name="proactive_enable">Enable</string>
   <string name="proactive_enable_desc">Turns off all proactive messages</string>
   <string name="proactive_interval">Interval</string>
-  <string name="proactive_interval_desc">Fires every N~M minutes, picked at random each time</string>
+  <string name="proactive_interval_desc">Fires every N~M minutes, picked at random; sending a message restarts the countdown</string>
   <string name="proactive_interval_invalid">The lower bound must be above 0 and no larger than the upper bound</string>
   <string name="proactive_unit_minutes">min</string>
   <string name="proactive_dnd_start">Do not disturb from</string>
@@ -1831,6 +1831,16 @@
   <string name="proactive_restricted_desc">Proactive messages will not fire. Tap to allow background activity in system settings</string>
   <string name="proactive_usage_title">Include app usage</string>
   <string name="proactive_usage_desc">Lets the model know what you have been using. Needs the usage access permission; silently skipped without it</string>
-  <string name="setting_provider_cache_discount">Prompt cache discount</string>
-  <string name="setting_provider_cache_discount_desc">On: the full history, same prefix as a normal request so the cache hits. Off: only the persona, long-term memory, the newest summary and the last 8 turns.</string>
+  <string name="proactive_weather_title">Include weather</string>
+  <string name="proactive_weather_desc">Mentions the weather once in a while. The model knows the weather, not where you are</string>
+  <string name="proactive_weather_place">Location</string>
+  <string name="proactive_weather_unset">Not set</string>
+  <string name="proactive_weather_limits">At most once every 3 hours, 3 times a day</string>
+  <string name="proactive_weather_pick">Pick a city</string>
+  <string name="proactive_weather_search">Search cities</string>
+  <string name="proactive_weather_manual">Enter coordinates</string>
+  <string name="proactive_weather_manual_hint">Format: latitude,longitude, e.g. 30.27,120.15</string>
+  <string name="proactive_weather_manual_invalid">Wrong format, use \"latitude,longitude\"</string>
+  <string name="setting_provider_cache_discount">Proactive message context</string>
+  <string name="setting_provider_cache_discount_desc">On: the full context with a stable prefix, so the cache hits most. Off: only the system prompt, long-term memory, the newest summary and the last 8 turns.</string>
 </resources>

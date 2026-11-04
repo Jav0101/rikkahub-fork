@@ -1813,7 +1813,7 @@
   <string name="proactive_enable">開啟</string>
   <string name="proactive_enable_desc">關掉後不再有任何主動訊息</string>
   <string name="proactive_interval">觸發間隔</string>
-  <string name="proactive_interval_desc">每隔 N~M 分鐘觸發一次，區間內隨機，每次觸發後重新抽</string>
+  <string name="proactive_interval_desc">每隔 N~M 分鐘觸發一次，區間內隨機；你每傳一條訊息，倒數重新開始</string>
   <string name="proactive_interval_invalid">下限要大於 0，且不能超過上限</string>
   <string name="proactive_unit_minutes">分鐘</string>
   <string name="proactive_dnd_start">免打擾開始</string>
@@ -1826,6 +1826,16 @@
   <string name="proactive_restricted_desc">主動訊息不會觸發。點這裡到系統設定裡允許背景活動</string>
   <string name="proactive_usage_title">附帶應用程式使用情況</string>
   <string name="proactive_usage_desc">讓模型知道你最近在用什麼。需要「使用情況存取」權限，沒授權就自動跳過</string>
-  <string name="setting_provider_cache_discount">快取命中折扣</string>
-  <string name="setting_provider_cache_discount_desc">開啟：完整歷史，前綴與正常對話一致，快取命中最高；關閉：只帶人格設定、長期記憶、最新摘要和最近 8 輪。</string>
+  <string name="proactive_weather_title">附帶天氣</string>
+  <string name="proactive_weather_desc">偶爾提一句天氣。模型只知道天氣，不知道你在哪</string>
+  <string name="proactive_weather_place">地點</string>
+  <string name="proactive_weather_unset">未設定</string>
+  <string name="proactive_weather_limits">最多每 3 小時一次，每天 3 次</string>
+  <string name="proactive_weather_pick">選擇城市</string>
+  <string name="proactive_weather_search">搜尋城市</string>
+  <string name="proactive_weather_manual">手動輸入經緯度</string>
+  <string name="proactive_weather_manual_hint">格式：緯度,經度，例如 30.27,120.15</string>
+  <string name="proactive_weather_manual_invalid">格式不對，用「緯度,經度」</string>
+  <string name="setting_provider_cache_discount">主動訊息發送量</string>
+  <string name="setting_provider_cache_discount_desc">開啟：傳送完整上下文，保持前綴穩定，快取命中最高；關閉：只傳系統提示詞、長期記憶、最新摘要和最近 8 輪對話。</string>
 </resources>

@@ -166,6 +166,7 @@ val dataSourceModule = module {
             scope = get<AppScope>(),
             settingsStore = get(),
             chatService = get(),
+            appEventBus = get(),
         )
     }
 

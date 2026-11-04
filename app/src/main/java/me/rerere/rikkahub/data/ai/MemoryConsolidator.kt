@@ -440,6 +440,7 @@ class MemoryConsolidator(
             newTurns = turns
                 .flatMap { it.messages }
                 .toMemoryTranscript(USER_MESSAGE_LENGTH, ASSISTANT_MESSAGE_LENGTH),
+            turns = turns.size,
         )
 
     private suspend fun pendingBlocksOf(memoryId: String): List<MemoryBlock> =

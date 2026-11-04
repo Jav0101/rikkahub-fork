@@ -132,13 +132,14 @@ class MemoryPromptTest {
             id = "c-1",
             title = "搬家",
             newTurns = "[USER #4]: I moved to Hangzhou",
+            turns = 3,
         )
 
         val input = buildMemoryConsolidationInput(files = listOf(profile, food), conversations = listOf(conversation))
 
         assertEquals("- [stated] Name is Lin", input.block("profile"))
         assertTrue(input.block("memory_listing").startsWith("/topics/food.md"))
-        assertEquals("<conversation id=\"c-1\" title=\"搬家\">", input.lineSequence().elementAt(input.lineSequence().indexOfFirst { it.startsWith("<conversation") }))
+        assertEquals("<conversation id=\"c-1\" title=\"搬家\" turns=\"3\">", input.lineSequence().elementAt(input.lineSequence().indexOfFirst { it.startsWith("<conversation") }))
         assertEquals("(none is not expected here)".let { "[USER #4]: I moved to Hangzhou" }, input.block("new_turns"))
         // 日记由压缩写入、只注入主对话，不进整理
         assertFalse(input.contains("<diary"))
@@ -174,6 +175,23 @@ class MemoryPromptTest {
         // 判断尺度只有一个：一个月；旧稿里写的是三个月，两处并存时模型会随机挑
         assertTrue(prompt.contains("still hold in a month"))
         assertFalse(prompt.contains("three months"))
+    }
+
+    @Test
+    fun `consolidation prompt names daily things and checks the batch for misses`() {
+        val prompt = buildMemoryConsolidationPrompt(fullReview = false)
+
+        // 吃了什么、对东西的评价这类会很快过期的事，是召回库的正料，清单里必须点名；
+        // 只说 facts 的时候，这些事件和看法会被当成"不是事实"整批筛掉
+        assertTrue(prompt.contains("what they did, ate, went to or bought"))
+        assertTrue(prompt.contains("what they thought of something"))
+        // 开场白不能把过滤器设成"长期"——那样短命的日常永远走不到召回库那一步
+        assertFalse(prompt.contains("worth keeping long term"))
+        // 收尾前的自查：漏了要回去看，但不许为凑数拆条或编造
+        assertTrue(prompt.contains("## Before you finish"))
+        assertTrue(prompt.contains("never split a fact"))
+        // 召回库是固定一步，不是"处理完文件之后顺手"
+        assertTrue(prompt.contains("not optional"))
     }
 
     @Test

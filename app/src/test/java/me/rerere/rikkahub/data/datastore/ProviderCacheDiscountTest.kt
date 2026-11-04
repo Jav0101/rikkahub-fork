@@ -3,7 +3,6 @@ package me.rerere.rikkahub.data.datastore
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.rikkahub.utils.JsonInstant
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -28,9 +27,10 @@ class ProviderCacheDiscountTest {
     }
 
     @Test
-    fun `default is on`() {
+    fun `default is off`() {
+        // 给缓存折扣的供应商是少数，默认按全价算：精简发送才不白花钱
         val provider = ProviderSetting.OpenAI()
-        assertTrue(provider.cacheHitDiscount)
+        assertFalse(provider.cacheHitDiscount)
     }
 
     @Test

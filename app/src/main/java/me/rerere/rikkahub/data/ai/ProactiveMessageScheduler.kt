@@ -21,6 +21,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.event.AppEvent
+import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.service.ChatService
@@ -67,6 +69,7 @@ class ProactiveMessageScheduler(
     private val scope: CoroutineScope,
     private val settingsStore: SettingsStore,
     private val chatService: ChatService,
+    private val appEventBus: AppEventBus,
 ) {
     private val workManager get() = WorkManager.getInstance(context)
 
@@ -88,6 +91,21 @@ class ProactiveMessageScheduler(
                 .distinctUntilChanged()
                 .collect { sync(it) }
         }
+        // 用户每说一句话，倒计时就重新起算：间隔是「安静多久之后才打扰」，
+        // 不是「两次触发之间隔多久」，不然刚聊完十几分钟就被问一句
+        scope.launch {
+            appEventBus.events.collect { event ->
+                if (event is AppEvent.UserMessageSent) restartCountdown(event.assistantId)
+            }
+        }
+    }
+
+    /** 用户刚开口：把待定的那次推到重新抽的间隔之后。只重排，不调模型，也不看免打扰 */
+    private fun restartCountdown(assistantId: Uuid) {
+        val assistant = settingsStore.settingsFlow.value.assistants
+            .find { it.id == assistantId } ?: return
+        if (!assistant.enableProactiveMessage) return
+        enqueue(assistantId, ProactiveSchedule.of(assistant), ExistingWorkPolicy.REPLACE)
     }
 
     /** Worker 到点：判断免打扰、跑一次，然后排下一次 */

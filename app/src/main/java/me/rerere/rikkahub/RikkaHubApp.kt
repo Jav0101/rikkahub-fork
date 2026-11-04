@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.rerere.common.android.appTempFolder
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.ai.OnnxEmbedder
 import me.rerere.rikkahub.data.ai.ProactiveMessageScheduler
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FileFolders
@@ -118,6 +119,7 @@ class RikkaHubApp : Application() {
         resumeMediaCreations()
         resumeMemoryConsolidation()
         resumeProactiveMessages()
+        prepareVectorRecall()
 
         // Increment launch count
         incrementLaunchCount()
@@ -140,6 +142,26 @@ class RikkaHubApp : Application() {
         // 已经排好的用 KEEP，不会把倒计时推后
         runCatching { get<ProactiveMessageScheduler>().start() }
             .onFailure { Log.e(TAG, "resumeProactiveMessages failed", it) }
+    }
+
+    /**
+     * 向量检索开着就先把嵌入器准备好。
+     *
+     * 之前只有两个地方会触发准备：手动拨开关，以及每轮检索时发现没就绪再偷偷补一次。
+     * 于是重启或重装之后进程状态是空的，没人叫它——记忆页一直显示"正在准备嵌入模型…"
+     * （那其实是"什么都不知道"的兜底文案），得把开关关一下再开才会真的开始，而且重启后
+     * 头一条消息的检索只能用上关键词那一路。
+     *
+     * prepare 是幂等的：已经就绪时直接返回，不重复加载。
+     */
+    private fun prepareVectorRecall() {
+        get<AppScope>().launch(Dispatchers.IO) {
+            runCatching {
+                if (get<SettingsStore>().settingsFlow.value.vectorRecallEnabled) {
+                    get<OnnxEmbedder>().prepare()
+                }
+            }.onFailure { Log.e(TAG, "prepareVectorRecall failed", it) }
+        }
     }
 
     private fun resumeMemoryConsolidation() {
