@@ -1807,7 +1807,7 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="proactive_weather_desc">ときどき天気に一言触れます。モデルは天気だけを知り、あなたがどこにいるかは知りません</string>
   <string name="proactive_weather_place">場所</string>
   <string name="proactive_weather_unset">未設定</string>
-  <string name="proactive_weather_limits">3時間に1回まで、1日3回まで</string>
+  <string name="proactive_weather_limits">6時間に1回まで、1日3回まで</string>
   <string name="proactive_weather_pick">都市を選択</string>
   <string name="proactive_weather_search">都市を検索</string>
   <string name="proactive_weather_manual">緯度・経度を入力</string>

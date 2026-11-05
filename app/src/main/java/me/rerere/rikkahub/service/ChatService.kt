@@ -62,6 +62,7 @@ import me.rerere.rikkahub.data.ai.weatherGateAllows
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
+import me.rerere.rikkahub.data.ai.prompts.buildProactiveSnapshot
 import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
 import me.rerere.rikkahub.data.ai.prompts.proactiveText
 import me.rerere.rikkahub.data.ai.prompts.trimForProactive
@@ -1076,6 +1077,8 @@ class ChatService(
                 // usage 在 TextGenerationResult 上而不在 message 上，别从 spoken 里取
                 val proactiveMessage = spoken.copy(
                     isProactive = true,
+                    // 把这次查到的天气和用量存进消息：下回合被问起时，模型手上得有据可查
+                    proactiveSnapshot = buildProactiveSnapshot(usage, weather),
                     modelId = spoken.modelId ?: turn.model.id,
                     usage = result.usage,
                     lastUsage = result.usage,

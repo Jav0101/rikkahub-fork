@@ -1808,7 +1808,7 @@
   <string name="proactive_weather_desc">Erwähnt ab und zu das Wetter. Das Modell kennt das Wetter, nicht deinen Ort</string>
   <string name="proactive_weather_place">Ort</string>
   <string name="proactive_weather_unset">Nicht festgelegt</string>
-  <string name="proactive_weather_limits">Höchstens alle 3 Stunden, 3-mal pro Tag</string>
+  <string name="proactive_weather_limits">Höchstens alle 6 Stunden, 3-mal pro Tag</string>
   <string name="proactive_weather_pick">Stadt wählen</string>
   <string name="proactive_weather_search">Stadt suchen</string>
   <string name="proactive_weather_manual">Koordinaten eingeben</string>

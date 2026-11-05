@@ -122,6 +122,37 @@ class MemoryRecallTest {
     }
 
     @Test
+    fun `跨词边界切出来的碎片不算命中`() {
+        val entries = listOf(
+            e("2026-10-18", "澄说明天主动消息实装到澈这边"),
+            e("2026-10-17", "澄去抽打 deepseek 修翻译的 bug"),
+        )
+        // 「说明」是"澄说"+"明天"跨词切出来的碎片，不能拿它当命中证据
+        val out = MemoryRecall.search(entries, "说明deepseek讨人厌", today, cosines = null)
+        assertEquals(listOf("澄去抽打 deepseek 修翻译的 bug"), out.map { it.text })
+    }
+
+    @Test
+    fun `只命中共用词时不召回`() {
+        // 「今天」在这个小林子里出现 8 次，靠它匹配等于没匹配
+        val entries = (1..8).map { e("2026-10-1$it", "她今天做了第${it}件事") }
+        assertTrue(MemoryRecall.search(entries, "今天好累", today, cosines = null).isEmpty())
+    }
+
+    @Test
+    fun `很久以前的条目会被新鲜度挤出前三条`() {
+        val entries = listOf(
+            e("2026-10-20", "她吃了饭团"),
+            e("2026-10-19", "她买了饭团"),
+            e("2026-10-18", "她带了饭团"),
+            e("2026-09-30", "她以前天天吃饭团"), // 20 天前，半衰期 7 天只剩一成多
+        )
+        val out = MemoryRecall.search(entries, "饭团", today, cosines = null)
+        assertEquals(3, out.size)
+        assertFalse(out.any { it.date.toString() == "2026-09-30" })
+    }
+
+    @Test
     fun `写进 recall 的行由系统盖章，模型写的日期被剥掉`() {
         val stamped = MemoryRecall.stamp(
             """
@@ -242,7 +273,7 @@ class MemoryRecallTest {
             e("2026-10-17", "她养了一只叫小白的猫"),
             e("2026-10-16", "决定先把 SOP 写完，再去做机械操作"),
         )
-        // 查询与两条都没有词法交集；0.55 过了 0.5 的宽松底闸但低于纯向量底闸 0.62 → 踢掉
+        // 查询与两条都没有词法交集；0.55 过了 0.5 的宽松底闸但低于纯向量底闸 0.68 → 踢掉
         val out = MemoryRecall.search(entries, "忙完再来找你说话", today, doubleArrayOf(0.71, 0.55))
         assertEquals(listOf("她养了一只叫小白的猫"), out.map { it.text })
     }

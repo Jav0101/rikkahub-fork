@@ -1835,7 +1835,7 @@
   <string name="proactive_weather_desc">Mentions the weather once in a while. The model knows the weather, not where you are</string>
   <string name="proactive_weather_place">Location</string>
   <string name="proactive_weather_unset">Not set</string>
-  <string name="proactive_weather_limits">At most once every 3 hours, 3 times a day</string>
+  <string name="proactive_weather_limits">At most once every 6 hours, 3 times a day</string>
   <string name="proactive_weather_pick">Pick a city</string>
   <string name="proactive_weather_search">Search cities</string>
   <string name="proactive_weather_manual">Enter coordinates</string>

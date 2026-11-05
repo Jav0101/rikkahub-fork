@@ -325,7 +325,9 @@ class MemoryConsolidator(
                     )
                 ),
                 tools = tools,
-                stream = false,
+                // 走流式：非流式要等整段写完网关才有第一个字节，整理这种一写就是几千 token
+                // 的长回答很容易被前置的 Cloudflare 掐成 524/502。流式边写边回，不干等
+                stream = true,
                 maxSteps = MAX_STEPS,
                 retry = settings.retryPolicy(),
             ),
@@ -554,8 +556,8 @@ internal fun <T> evenChunks(items: List<T>, limit: Int = MAX_TURNS_PER_UNIT): Li
 /**
  * 块内的小日期堆该并到哪一天：返回 日期 -> 目标日期（自己就是目标时映射到自己）。
  *
- * 两个条件同时满足才并：这一堆不到 [smallTail] 轮，并且并进最大的那堆之后仍然不超过
- * [limit] 轮。少了后一条就是白并——并完照样要切，日期还盖歪了。
+ * 两个条件同时满足才并：这一堆不到 [smallTail] 轮，并且并进最大的那堆之后不会多切出一批。
+ * 少了后一条就是白并——并完照样要切，日期还盖歪了。
  */
 internal fun <K> mergeTargets(
     sizes: Map<K, Int>,
@@ -564,11 +566,15 @@ internal fun <K> mergeTargets(
 ): Map<K, K> {
     val self = sizes.keys.associateWith { it }
     if (sizes.size < 2) return self
+    // 这一天要切成几批
+    fun batches(n: Int) = (n + limit - 1) / limit
     val biggest = sizes.entries.sortedByDescending { it.value }.first()
     var filled = biggest.value
     val result = mutableMapOf<K, K>()
     for ((key, size) in sizes.entries.sortedByDescending { it.value }) {
-        if (key != biggest.key && size < smallTail && filled + size <= limit) {
+        // 并进来只要不多开一批就并。以前卡的是「并完不超过 48 轮」，于是最大的那天本来
+        // 就要切成三批（100 轮）时，6 轮的尾巴并进去还是三批，却被判成"装不下"单开了一批
+        if (key != biggest.key && size < smallTail && batches(filled + size) == batches(filled)) {
             result[key] = biggest.key
             filled += size
         } else {

@@ -1805,7 +1805,7 @@
   <string name="proactive_weather_desc">يذكر الطقس أحيانًا. النموذج يعرف الطقس لا مكانك</string>
   <string name="proactive_weather_place">الموقع</string>
   <string name="proactive_weather_unset">غير محدد</string>
-  <string name="proactive_weather_limits">مرة كل 3 ساعات كحد أقصى، و3 مرات يوميًا</string>
+  <string name="proactive_weather_limits">مرة كل 6 ساعات كحد أقصى، و3 مرات يوميًا</string>
   <string name="proactive_weather_pick">اختر مدينة</string>
   <string name="proactive_weather_search">ابحث عن مدينة</string>
   <string name="proactive_weather_manual">أدخل الإحداثيات</string>

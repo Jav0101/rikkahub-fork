@@ -103,6 +103,14 @@ class MemoryUnitSplitTest {
     }
 
     @Test
+    fun `a tail also joins a day that is already split into several batches`() {
+        // 那天本来就要切三批（100 轮），6 轮的尾巴并进去还是三批：不能因为"超过 48"就单开一批
+        val targets = mergeTargets(mapOf("d1" to 6, "d2" to 100))
+
+        assertEquals("d2", targets.getValue("d1"))
+    }
+
+    @Test
     fun `an empty block has nothing to merge`() {
         assertTrue(mergeTargets(emptyMap<String, Int>()).isEmpty())
     }

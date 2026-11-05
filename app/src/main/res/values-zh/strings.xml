@@ -1837,7 +1837,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="proactive_weather_desc">偶尔提一句天气。模型只知道天气，不知道你在哪</string>
   <string name="proactive_weather_place">地点</string>
   <string name="proactive_weather_unset">未设置</string>
-  <string name="proactive_weather_limits">最多每 3 小时一次，每天 3 次</string>
+  <string name="proactive_weather_limits">最多每 6 小时一次，每天 3 次</string>
   <string name="proactive_weather_pick">选择城市</string>
   <string name="proactive_weather_search">搜索城市</string>
   <string name="proactive_weather_manual">手动输入经纬度</string>

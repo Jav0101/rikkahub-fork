@@ -38,6 +38,15 @@ data class UIMessage(
     val isContextCheckpoint: Boolean = false,
     // 主动消息：模型在没有用户输入时自己说的那句话。界面照常显示，重新生成入口会藏起来
     val isProactive: Boolean = false,
+    /**
+     * 主动消息发出去那一刻，模型手上有的数据（天气、屏幕时间）。
+     *
+     * 这些数据原本只存在于那一次请求的临时指令里，说完就没了。用户回头问"刚才那个天气准吗"，
+     * 模型翻遍历史只看见自己凭空说了句 19℃，找不到出处，就顺着道歉说那是编的。
+     * 存下来之后在组装请求时拼回这条消息的开头——界面不渲染（它不在 [parts] 里，
+     * 复制、导出都不带），只有模型看得到。
+     */
+    val proactiveSnapshot: String? = null,
     // 请求期间生成的内部消息；该标记仅在内存中使用
     @Transient
     val isSynthetic: Boolean = false,

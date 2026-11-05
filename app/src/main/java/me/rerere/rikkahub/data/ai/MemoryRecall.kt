@@ -5,6 +5,8 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import kotlin.math.ln
+import kotlin.math.pow
 
 // /recall.md：做梦整理时追加、每轮对话前检索的短期召回库
 const val RECALL_PATH = "/recall.md"
@@ -20,16 +22,28 @@ private const val DUPLICATE_SIMILARITY = 0.75
 // 用户消息超过这个字数就整轮跳过召回：长消息多是转发文章或指令，召回帮不上忙，向量也发挥不好
 private const val RECALL_MAX_QUERY_CHARS = 150
 
-// 每轮最多注入 3 条；命中的实词钩子不足一个的不注入，宁缺毋滥
+// 每轮最多注入 3 条
 private const val RECALL_TOP_K = 3
-private const val RECALL_MIN_HOOKS = 1.0
+
+// 只命中一个钩子时，这个钩子在候选集里最多出现在这么多条中才算证据。
+// 「今天」「准备」这种通用词能出现在十几条里，靠它们匹配等于没匹配
+private const val RARE_HOOK_MAX_DF = 6
+
+// 时间衰减：半衰期 7 天。旧公式是 21 天只降到 0.7，几乎不压旧条目；
+// 现在 7 天折半、14 天四分之一、21 天八分之一，和 21 天保留窗口刚好对上
+private const val RECENCY_HALF_LIFE_DAYS = 7.0
 
 // 向量融合：词法名次与余弦名次的 RRF（k=60，只吃名次不吃分数）；余弦底闸 0.5（omemo 网关在同模型上实测校准）。
-// 纯向量命中（词法零命中）时向量是唯一证据，小模型对中文口语的语义判断不稳，门槛抬高（0.62，用户同模型实测），
-// 宁可不召回，不召回无关内容。
+// 纯向量命中（词法零命中）时向量是唯一证据，小模型对中文口语的语义判断不稳，门槛抬高，
+// 宁可少召回，不召回无关内容。
+//
+// 0.68 是拿真实语料回的：121 条真实 recall、25 条真实发言，配 0.62 时 4 条本该闭嘴的
+// 发言全被硬塞三条（"小账本四象限"塞进来三条开发笔记），抬到 0.68 少一条噪音，
+// 该招的一条没丢。再往上是零收益：相关条目本身就在 0.51~0.75，无关的也在 0.61~0.74，
+// 两条分布重叠，门槛没法把两者切开。
 private const val RRF_K = 60.0
 private const val RECALL_MIN_COSINE = 0.5
-private const val RECALL_MIN_COSINE_VECTOR_ONLY = 0.62
+private const val RECALL_MIN_COSINE_VECTOR_ONLY = 0.68
 
 /** recall 库里的一个条目 */
 data class RecallEntry(
@@ -253,13 +267,30 @@ object MemoryRecall {
         val windowed = entries.filter { !it.date.isBefore(oldest) && !exclusion.excludes(it) }
         if (windowed.isEmpty()) return emptyList()
 
-        // 只用实词钩子打分：单字和含停用字的 gram 不足以证明相关
-        val queryHooks = tokenize(query).filterValues { it >= TOKEN_WEIGHT }
         val counts = windowed.groupingBy { it.text }.eachCount()
         val candidates = windowed
             .groupBy { it.text }
             .values
             .mapNotNull { group -> group.maxByOrNull { it.date } }
+        val queryHooks = tokenize(query)
+
+        // 文档频率只看候选集：一个 gram 在林子里越常见，越不能当作"相关"的证据。
+        // 没有这一步，"今天""准备"这种词能把完全无关的条目顶到第一
+        val documentFrequency = HashMap<String, Int>()
+        for (candidate in candidates) {
+            val terms = tokenize(candidate.text).toHashSet()
+            for (hook in queryHooks) {
+                if (hook in terms) documentFrequency[hook] = (documentFrequency[hook] ?: 0) + 1
+            }
+        }
+        val total = candidates.size.toDouble()
+        fun idf(hook: String): Double = ln(1.0 + total / (1.0 + (documentFrequency[hook] ?: 0)))
+
+        // 越新越靠前：半衰期 7 天，21 天的条目只剩 1/8
+        fun freshness(entry: RecallEntry): Double {
+            val age = ChronoUnit.DAYS.between(entry.date, today).coerceIn(0, RECALL_KEEP_DAYS)
+            return 0.5.pow(age / RECENCY_HALF_LIFE_DAYS)
+        }
 
         // 余弦按文本对齐：同文本同向量，去重候选直接查表
         val cosByText = if (cosines != null && cosines.size == entries.size) {
@@ -274,23 +305,27 @@ object MemoryRecall {
             emptyList()
         } else {
             candidates
-                .map { entry ->
-                    val entryTerms = tokenize(entry.text)
-                    // 命中权重和：Map 不是 Iterable，直接 sumOf 编译不过
-                    val hit = queryHooks.keys.fold(0.0) { acc, term -> acc + if (term in entryTerms) TOKEN_WEIGHT else 0.0 }
-                    // 越新越靠前，0 就是今天
-                    val age = ChronoUnit.DAYS.between(entry.date, today).coerceIn(0, RECALL_KEEP_DAYS)
-                    val recency = 1.0 - 0.3 * age / RECALL_KEEP_DAYS
+                .mapNotNull { entry ->
+                    val terms = tokenize(entry.text).toHashSet()
+                    val matched = queryHooks.filter { it in terms }
+                    if (matched.isEmpty()) return@mapNotNull null
+                    // 只命中一个钩子时它必须够少见，否则通用词也会把人拉进来
+                    if (matched.size < 2 && matched.none { (documentFrequency[it] ?: 0) <= RARE_HOOK_MAX_DF }) {
+                        return@mapNotNull null
+                    }
+                    val hit = matched.sumOf { idf(it) }
                     val repeat = 1.0 + 0.2 * minOf((counts[entry.text] ?: 1) - 1, 4)
-                    Scored(entry, hit, hit * recency * repeat)
+                    Scored(entry, hit, hit * freshness(entry) * repeat)
                 }
-                .filter { it.hit >= RECALL_MIN_HOOKS }
                 .sortedByDescending { it.score }
         }
 
+        // 向量那一路也乘新鲜度：语义再像，一个月前的琐事也不该排在昨天的前面
         val vectorRanked = cosByText
             ?.let { map ->
-                candidates.mapNotNull { entry -> map[entry.text]?.let { entry to it } }
+                candidates.mapNotNull { entry ->
+                    map[entry.text]?.let { cos -> entry to cos * freshness(entry) }
+                }
                     .sortedByDescending { it.second }
                     .map { it.first }
             }
@@ -304,7 +339,8 @@ object MemoryRecall {
             rrfScores.merge(entry, 1.0 / (RRF_K + rank + 1), Double::plus)
         }
 
-        // 词法路的门槛集：两路都命中的条目维持宽松底闸；纯向量条目用收紧的底闸
+        // 词法路的门槛集：两路都命中的条目维持宽松底闸；纯向量条目用收紧的底闸。
+        // 底闸看的是原始余弦，不是乘过新鲜度的那个——相关性归相关性，时效归排序
         val lexicalEntries = lexicalRanked.map { it.entry }.toHashSet()
         return rrfScores.entries
             .filter { (entry, _) ->
@@ -318,7 +354,7 @@ object MemoryRecall {
             .sortedByDescending { it.date }
     }
 
-    /** 门槛看 [hit]（命中的实词钩子权重和），排序用 [score]（再乘新鲜度和重复度） */
+    /** 门槛看 [hit]（命中钩子的 IDF 和），排序用 [score]（再乘新鲜度和重复度） */
     private data class Scored(val entry: RecallEntry, val hit: Double, val score: Double)
 
     /** 取她最新一条非合成的发言作为 query 检索 recall 库；时间提醒等合成消息不能当 query */
@@ -361,36 +397,40 @@ object MemoryRecall {
         return ParsedEntry(date, text, tag?.groupValues?.get(1))
     }
 
-    // 实词钩子权重 1.0；单字和含停用字的 gram 噪声大，降到 0.25
-    private const val TOKEN_WEIGHT = 1.0
-    private const val WEAK_TOKEN_WEIGHT = 0.25
+    /**
+     * 检索用的钩子：英文按词，中文按 2-gram。
+     *
+     * 中文强行两字一切会切出跨词边界的垃圾 gram（"要去""是在""的问""说今"），
+     * 它们恰好又很"少见"，按 IDF 会被当成强证据——所以只要 gram 里带一个功能字就整条丢掉。
+     * 宁可少切，也不让垃圾 gram 参与打分。
+     *
+     * 纯数字也丢掉：条目里的"21:20"和 query 里的"20 分钟"不该算相关。
+     */
+    private val asciiRegex = Regex("[a-z0-9]+")
+    private val hanRegex = Regex("\\p{IsHan}+")
 
-    private val stopwords = setOf(
-        "的", "了", "是", "在", "我", "你", "他", "她", "它", "们", "和", "有", "不", "也", "都",
-        "很", "就", "吧", "呢", "吗", "啊", "嗯", "哦", "呀", "哈", "把", "让", "被", "给", "对",
-        "会", "能", "要", "这", "那", "还", "说", "想", "好",
-        "a", "an", "the", "is", "are", "was", "were", "be", "to", "of", "in", "on", "at",
-        "and", "or", "i", "you", "he", "she", "it", "we", "they", "my", "me", "do", "did",
-    )
-
-    /** 英文/数字按词，中文按 2-gram；query 和条目同一种切法才能对上 */
-    private fun tokenize(text: String): Map<String, Double> {
-        val terms = linkedMapOf<String, Double>()
-        fun add(term: String, weight: Double) {
-            val w = if (term in stopwords) WEAK_TOKEN_WEIGHT else weight
-            terms[term] = maxOf(terms[term] ?: 0.0, w)
+    private fun tokenize(text: String): List<String> {
+        val terms = LinkedHashSet<String>()
+        asciiRegex.findAll(text.lowercase()).forEach { match ->
+            val word = match.value
+            if (word.length >= 2 && !word.all { it.isDigit() }) terms += word
         }
-        Regex("[a-z0-9]+").findAll(text.lowercase()).forEach { add(it.value, TOKEN_WEIGHT) }
-        Regex("\\p{IsHan}+").findAll(text).forEach { match ->
+        hanRegex.findAll(text).forEach { match ->
             val segment = match.value
-            if (segment.length == 1) {
-                add(segment, WEAK_TOKEN_WEIGHT)
-            } else {
-                for (i in 0 until segment.length - 1) {
-                    add(segment.substring(i, i + 2), TOKEN_WEIGHT)
-                }
+            if (segment.length == 1) return@forEach
+            for (i in 0 until segment.length - 1) {
+                val gram = segment.substring(i, i + 2)
+                if (gram[0] in functionChars || gram[1] in functionChars) continue
+                terms += gram
             }
         }
-        return terms
+        return terms.toList()
     }
+
+    /**
+     * 功能字：出现在 gram 里就说明这个 gram 多半是跨词边界的碎片。
+     *
+     * 只按字判断，不做分词——没有词典也能挡住绝大多数垃圾，剩下的交给 IDF 和余弦底闸。
+     */
+    private val functionChars: Set<Char> = "的了是在我你他她它们和有不了也都就还很吧呢吗啊嗯哦呀哈把让被给对会能要这那还说想好么该又再去来并但却而或如因果所且个些种之其于与从向每各太挺更最才只".toSet()
 }

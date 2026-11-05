@@ -1807,7 +1807,7 @@
   <string name="proactive_weather_desc">Иногда упоминает погоду. Модель знает погоду, но не знает, где вы</string>
   <string name="proactive_weather_place">Место</string>
   <string name="proactive_weather_unset">Не задано</string>
-  <string name="proactive_weather_limits">Не чаще раза в 3 часа и 3 раз в день</string>
+  <string name="proactive_weather_limits">Не чаще раза в 6 часов и 3 раз в день</string>
   <string name="proactive_weather_pick">Выбрать город</string>
   <string name="proactive_weather_search">Поиск города</string>
   <string name="proactive_weather_manual">Ввести координаты</string>

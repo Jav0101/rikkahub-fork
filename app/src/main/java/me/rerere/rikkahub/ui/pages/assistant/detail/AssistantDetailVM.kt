@@ -187,6 +187,10 @@ class AssistantDetailVM(
             replaced?.let { old ->
                 checkAvatarDelete(old = old, new = assistant) // 删除旧头像
                 checkBackgroundDelete(old = old, new = assistant) // 删除旧背景
+                // 刚打开自动整理：立刻查一次有没有攒够的块，不用等下一轮对话或切后台
+                if (!old.autoConsolidateMemory && assistant.autoConsolidateMemory && assistant.enableMemory) {
+                    memoryConsolidationScheduler.checkNow(memoryIdOf(assistant))
+                }
             }
         }
     }

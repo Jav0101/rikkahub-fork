@@ -18,8 +18,8 @@ import okhttp3.Request
 
 private const val TAG = "ProactiveWeather"
 
-/** 两条天气之间至少隔这么久：一天最多四五次，不至于每条主动消息都在报天气 */
-internal const val WEATHER_MIN_INTERVAL_MINUTES = 180L
+/** 两条天气之间至少隔这么久：晚上也能收到，但一天里的次数靠 [WEATHER_DAILY_CAP] 兜住 */
+internal const val WEATHER_MIN_INTERVAL_MINUTES = 360L
 
 /** 每天最多附带几次天气 */
 internal const val WEATHER_DAILY_CAP = 3

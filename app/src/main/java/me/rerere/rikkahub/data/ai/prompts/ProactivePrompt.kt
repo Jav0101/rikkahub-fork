@@ -66,9 +66,39 @@ internal fun buildProactiveInstruction(
     append("不要调用任何工具。")
 }
 
+/**
+ * 推送那一刻模型手上有的数据，留下来存进消息里。
+ *
+ * 和 [buildProactiveInstruction] 里那两段是同一份内容，但剥掉时间、剥掉"你可以开口"这类指令，
+ * 只留数字和现象。组装请求时拼回这条消息的开头，模型以后再被问起，手边就有据可查，
+ * 不至于把自己真查过的天气认成编的。
+ *
+ * 两样都没有就返回 null——纯闲聊发起的推送不需要带这一行。
+ */
+internal fun buildProactiveSnapshot(usage: ProactiveUsage?, weather: String?): String? {
+    val parts = buildList {
+        weather?.trim()?.trimEnd('。', '.')
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { add("天气 $it") }
+        usage?.takeIf { it.apps.isNotEmpty() }?.let { used ->
+            add(
+                buildString {
+                    append("屏幕时间 ")
+                    append(used.totalMinutes)
+                    append(" 分钟（")
+                    append(used.apps.joinToString("、") { "${it.name} ${it.minutes}" })
+                    append("）")
+                    used.foregroundApp?.let { append("，现在在用 $it") }
+                }
+            )
+        }
+    }
+    if (parts.isEmpty()) return null
+    return "【推送时数据：" + parts.joinToString("。") + "】"
+}
+
 /** 精简模式下保留的轮数：一轮 = 一次 user + 一次 assistant */
 private const val PROACTIVE_TRIM_TURNS = 8
-
 /**
  * 精简上下文：最后一个压缩检查点 + 最近几轮。
  *

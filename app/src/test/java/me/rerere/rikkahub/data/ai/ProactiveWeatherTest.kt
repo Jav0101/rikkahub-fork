@@ -40,9 +40,9 @@ class ProactiveWeatherTest {
     }
 
     @Test
-    fun `weather waits at least three hours between two messages`() {
-        val justUnder = now - (3 * 60 - 1) * 60_000L
-        val justOver = now - (3 * 60 + 1) * 60_000L
+    fun `weather waits at least six hours between two messages`() {
+        val justUnder = now - (6 * 60 - 1) * 60_000L
+        val justOver = now - (6 * 60 + 1) * 60_000L
 
         assertFalse(weatherGateAllows(justUnder, today.toString(), 1, now, today))
         assertTrue(weatherGateAllows(justOver, today.toString(), 1, now, today))
@@ -50,7 +50,7 @@ class ProactiveWeatherTest {
 
     @Test
     fun `weather stops after three messages in the same day`() {
-        val longAgo = now - 5 * 60 * 60_000L
+        val longAgo = now - 7 * 60 * 60_000L
 
         assertTrue(weatherGateAllows(longAgo, today.toString(), 2, now, today))
         assertFalse(weatherGateAllows(longAgo, today.toString(), 3, now, today))
@@ -59,7 +59,7 @@ class ProactiveWeatherTest {
     @Test
     fun `a new day starts counting from zero`() {
         val yesterday = today.minusDays(1).toString()
-        val longAgo = now - 5 * 60 * 60_000L
+        val longAgo = now - 7 * 60 * 60_000L
 
         assertTrue(weatherGateAllows(longAgo, yesterday, 3, now, today))
         assertEquals(WeatherGateState(now, today.toString(), 1), weatherGateAfterSend(yesterday, 3, now, today))

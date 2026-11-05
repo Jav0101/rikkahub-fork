@@ -1830,7 +1830,7 @@
   <string name="proactive_weather_desc">偶爾提一句天氣。模型只知道天氣，不知道你在哪</string>
   <string name="proactive_weather_place">地點</string>
   <string name="proactive_weather_unset">未設定</string>
-  <string name="proactive_weather_limits">最多每 3 小時一次，每天 3 次</string>
+  <string name="proactive_weather_limits">最多每 6 小時一次，每天 3 次</string>
   <string name="proactive_weather_pick">選擇城市</string>
   <string name="proactive_weather_search">搜尋城市</string>
   <string name="proactive_weather_manual">手動輸入經緯度</string>

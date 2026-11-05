@@ -1807,7 +1807,7 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="proactive_weather_desc">가끔 날씨를 한마디 언급합니다. 모델은 날씨만 알고 당신이 어디 있는지는 모릅니다</string>
   <string name="proactive_weather_place">위치</string>
   <string name="proactive_weather_unset">설정 안 됨</string>
-  <string name="proactive_weather_limits">3시간에 한 번, 하루 3회까지</string>
+  <string name="proactive_weather_limits">6시간에 한 번, 하루 3회까지</string>
   <string name="proactive_weather_pick">도시 선택</string>
   <string name="proactive_weather_search">도시 검색</string>
   <string name="proactive_weather_manual">위도·경도 직접 입력</string>

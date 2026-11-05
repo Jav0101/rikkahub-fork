@@ -8,6 +8,7 @@ import me.rerere.ai.agent.AgentRequest
 import me.rerere.ai.agent.RetryPolicy
 import me.rerere.ai.agent.StepRequest
 import me.rerere.ai.agent.withRetry
+import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
@@ -15,7 +16,9 @@ import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.TextGenerationResult
+import me.rerere.ai.ui.StreamChunkHandler
 import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryPrompt
@@ -195,17 +198,27 @@ class ChatRequestFactory(
             policy = turn.settings.retryPolicy(),
             onRetry = { Log.w(TAG, "Compression request failed, retrying in ${it.delay}", it.cause) },
         ) {
+            // 走流式：非流式要等整段摘要写完网关才收到第一个字节，大模型写长摘要超过一百秒，
+            // 前置的 Cloudflare 会直接掐成 524。流式边写边回，那条超时就不会触发。
+            // 每次重试都从空消息重新拼，不会把上一次的半截摘要接在后面
+            val handler = StreamChunkHandler(params.model)
+            var streamed = listOf(
+                UIMessage(role = MessageRole.ASSISTANT, parts = emptyList(), modelId = params.model.id)
+            )
             usageRecorder.wrap(
                 providerManager.getProviderByType(turn.providerSetting),
                 UsageTag(UsageSource.COMPRESSION, turn.assistant.id, turn.conversationId),
-            ).generateText(
+            ).streamText(
                 providerSetting = turn.providerSetting,
                 messages = requestMessages + UIMessage.user(compressPrompt),
                 // 助手的输出上限是给聊天回复定的，结构化摘要写不完会被截断；max_tokens 不属于请求前缀，改了不影响缓存
                 params = params.copy(maxTokens = null),
-            )
+            ).collect { chunk ->
+                streamed = handler.handle(streamed, chunk)
+            }
+            streamed.last()
         }
-        val summary = result.message.compressionSummaryOrNull()
+        val summary = result.compressionSummaryOrNull()
             ?: error(context.getString(R.string.chat_page_compress_tool_call_response))
         return summary.ifBlank { error("Failed to generate compressed summary") }
     }
@@ -290,7 +303,7 @@ class ChatRequestFactory(
             if (system.isNotBlank()) {
                 add(UIMessage.system(prompt = system).copy(isSynthetic = true))
             }
-            addAll(messages.limitContext(assistant.contextMessageLimit))
+            addAll(messages.limitContext(assistant.contextMessageLimit).map { it.withProactiveSnapshot() })
             // 短期召回放上下文最末：前缀不变，提示词缓存不受影响；synthetic 消息 UI 不显示
             if (turn.recallEntries.isNotEmpty()) {
                 add(UIMessage.user(buildRecallReminder(turn.recallEntries)).copy(isSynthetic = true))
@@ -372,3 +385,33 @@ internal fun backgroundTextGenerationParams(
 
 internal fun Settings.retryPolicy() =
     if (networkSetting.enableAutoRetry) RetryPolicy.NETWORK else RetryPolicy.NONE
+
+/**
+ * 老版本发出去的主动消息没有存数据，只能给一句中性的出处。
+ *
+ * 只说明「这是到点推的」，不谎称有数据——那次可能既没开天气也没开用量，说"数据来自实时结果"
+ * 就成了新的胡说。升级之后发的推送都带真数据，走不到这里。
+ */
+private const val PROACTIVE_LEGACY_ORIGIN = "（这条是到点自己发起推送的）"
+
+/**
+ * 主动消息在模型眼里补上当时查到的数据，其他消息原样放行。
+ *
+ * 数据是发那条消息时存下来的（[UIMessage.proactiveSnapshot]），拼在正文前面，中间隔一个换行。
+ * 只改发给模型的那一份：数据库里的消息、界面上显示的气泡、复制出来的文本都不带它。
+ *
+ * 没有数据就不动（纯闲聊发起的推送不带），挂在第一个文本片段上，没有文本片段也不动。
+ */
+internal fun UIMessage.withProactiveSnapshot(): UIMessage {
+    if (!isProactive) return this
+    val snapshot = proactiveSnapshot?.takeIf { it.isNotBlank() } ?: PROACTIVE_LEGACY_ORIGIN
+    val index = parts.indexOfFirst { it is UIMessagePart.Text }
+    if (index < 0) return this
+    val part = parts[index] as UIMessagePart.Text
+    if (part.text.startsWith(snapshot)) return this
+    return copy(
+        parts = parts.toMutableList().also {
+            it[index] = part.copy(text = snapshot + "\n" + part.text)
+        }
+    )
+}

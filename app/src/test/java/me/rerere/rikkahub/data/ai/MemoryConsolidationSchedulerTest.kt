@@ -162,6 +162,32 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
+    fun `turning auto-organize on checks the database right away`() = runTest {
+        val scheduler = scheduler()
+        // 之前一直关着，块在数据库里等着
+        worker.pending[chat.id] = 9
+        worker.blocks[chat.id] = 2
+
+        // 打开开关立刻查一次，够门槛就开始，不用等下一轮对话或切后台
+        scheduler.checkNow(memoryId)
+        runCurrent()
+
+        assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
+    }
+
+    @Test
+    fun `turning auto-organize on still waits when only one block is pending`() = runTest {
+        val scheduler = scheduler()
+        worker.pending[chat.id] = 5
+        worker.blocks[chat.id] = 1
+
+        scheduler.checkNow(memoryId)
+        runCurrent()
+
+        assertTrue(worker.calls.isEmpty())
+    }
+
+    @Test
     fun `leaving a conversation does not consolidate a single block`() = runTest {
         val scheduler = scheduler()
 

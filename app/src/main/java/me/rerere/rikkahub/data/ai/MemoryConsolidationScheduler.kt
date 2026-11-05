@@ -221,6 +221,21 @@ class MemoryConsolidationScheduler(
         }
     }
 
+    /**
+     * 用户刚打开「自动整理」时叫一次：立刻查有没有攒够的块，够就开始。
+     *
+     * 不然打开开关之后要等下一轮对话结束、或者切一次后台才动，看着像没生效。
+     * 顺手清掉失败标记——拨开关是明确的「现在就做」，不该被上一次的失败挡住。
+     */
+    fun checkNow(memoryId: String) {
+        if (status.value[memoryId]?.running == true) return
+        synchronized(lock) { failed -= memoryId }
+        scope.launch {
+            mergePending(memoryId, worker.findPending(memoryId))
+            if (readyToRun(memoryId)) runAutomatically(memoryId)
+        }
+    }
+
     /** 用户手动整理整个记忆库：先处理所有待整理的对话，再把记忆库清理一遍 */
     fun organize(memoryId: String) {
         // 查数据库要一会儿，先标成进行中，免得这期间连点几下排上好几次整理
