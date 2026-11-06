@@ -50,6 +50,7 @@ import me.rerere.rikkahub.data.ai.ChatTurnContext
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.ai.MemoryRecall
 import me.rerere.rikkahub.data.ai.PROACTIVE_USER_IDLE_MINUTES
 import me.rerere.rikkahub.data.ai.ProactiveWeatherProvider
 import me.rerere.rikkahub.data.ai.loadProactiveUsage
@@ -664,6 +665,11 @@ class ChatService(
             warnIfToolsUnavailable(turn, conversationId)
 
             val (request, hooks) = requestFactory.createAgent(turn, history, session.processingStatus)
+            // 召回结果只在这次请求里存在，生成完就没了。挂到消息上让界面能回头指认，
+            // 顺便在重新生成时被新的结果顶掉——所以这里无条件覆盖，包括覆盖成 null
+            val recallSnapshot = turn.recallEntries
+                .takeIf { it.isNotEmpty() }
+                ?.let { MemoryRecall.encodeSnapshot(it) }
             var finishReason: AgentFinishReason? = null
             try {
                 runAgent(request, hooks).flowOn(Dispatchers.IO).collect { event ->
@@ -671,12 +677,13 @@ class ChatService(
                         is AgentEvent.MessageUpdated -> {
                             // 生成过程中只有网络重试的提示会留着，收到新内容说明重试已经成功
                             session.processingStatus.value = null
-                            session.update { it.upsertMessage(replyNodeId, event.message) }
-                            session.replyMessageId.value = event.message.id
+                            val updated = event.message.copy(recallSnapshot = recallSnapshot)
+                            session.update { it.upsertMessage(replyNodeId, updated) }
+                            session.replyMessageId.value = updated.id
                             // 通知等边缘副作用由 ChatNotificationManager 消费；
                             // tryEmit 不挂起，事件丢失只影响单次通知更新，不能反压生成链
                             appEventBus.tryEmit(
-                                AppEvent.ChatGenerationUpdate(conversationId, event.message, senderName)
+                                AppEvent.ChatGenerationUpdate(conversationId, updated, senderName)
                             )
                         }
 

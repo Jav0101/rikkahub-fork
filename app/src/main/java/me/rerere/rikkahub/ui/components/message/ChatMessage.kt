@@ -234,7 +234,14 @@ fun ChatMessage(
         )
 
         ProvideTextStyle(textStyle) {
-            ChatMessageNerdLine(message = message)
+            // 召回入口和用量并排：都是"这一轮发生了什么"的补充信息，摆在一起不另占一行
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ChatMessageRecallLine(message = message, assistant = assistant)
+                ChatMessageNerdLine(message = message)
+            }
         }
 
     }

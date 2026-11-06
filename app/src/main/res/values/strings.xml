@@ -1641,9 +1641,16 @@
   <string name="assistant_page_memory_persona">Use the character prompt</string>
   <string name="assistant_page_memory_persona_desc">Hand the system prompt of this assistant to the background organizer, so it knows the relationship and what matters here. It is told not to play the part and not to record its own side</string>
   <string name="chat_message_usage_title">Usage</string>
+  <string name="chat_message_recall_entry">Recalled %1$d</string>
+  <string name="chat_message_recall_title">Recalled this turn</string>
+  <string name="chat_message_recall_hint">These were pulled from the short-term memory store for this turn. Removing one deletes it from the store, so it will not be recalled again.</string>
+  <string name="chat_message_recall_delete">Don\'t recall again</string>
+  <string name="chat_message_recall_deleted">Deleted</string>
+  <string name="chat_message_recall_undo">Undo</string>
+  <string name="chat_message_recall_failed">Couldn\'t delete, try again</string>
+  <string name="chat_message_recall_empty">Nothing left here</string>
   <string name="chat_message_usage_steps">%1$d steps</string>
-  <string name="chat_message_usage_context_short">%1$s ctx</string>
-  <string name="chat_message_usage_cached_short">(%1$s cached)</string>
+  <string name="chat_message_usage_context_short">%1$s ctx</string>  <string name="chat_message_usage_cached_short">(%1$s cached)</string>
   <string name="chat_message_usage_context">Context</string>
   <string name="chat_message_usage_step_count">Steps</string>
   <string name="chat_message_usage_input">Input</string>

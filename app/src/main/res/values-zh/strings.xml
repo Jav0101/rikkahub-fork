@@ -1640,6 +1640,14 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_memory_persona">参考角色设定</string>
   <string name="assistant_page_memory_persona_desc">把这个助手的系统提示词一并交给后台整理，让它知道你们的关系、以及什么对这个人重要。会明确告诉它不要扮演角色、也不要记录它自己那一侧</string>
   <string name="chat_message_usage_title">用量</string>
+  <string name="chat_message_recall_entry">召回 %1$d</string>
+  <string name="chat_message_recall_title">本轮召回</string>
+  <string name="chat_message_recall_hint">这些是按你这轮的话从短期库里挑出来的。删掉一条就从库里消失，以后不会再想起来。</string>
+  <string name="chat_message_recall_delete">这条别再想起来</string>
+  <string name="chat_message_recall_deleted">已删除</string>
+  <string name="chat_message_recall_undo">撤销</string>
+  <string name="chat_message_recall_failed">没删掉，稍后再试</string>
+  <string name="chat_message_recall_empty">这里已经没有条目了</string>
   <string name="chat_message_usage_steps">%1$d 步</string>
   <string name="chat_message_usage_context_short">%1$s 上下文</string>
   <string name="chat_message_usage_cached_short">（已缓存 %1$s）</string>

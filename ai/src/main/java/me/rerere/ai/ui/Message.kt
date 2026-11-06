@@ -47,6 +47,15 @@ data class UIMessage(
      * 复制、导出都不带），只有模型看得到。
      */
     val proactiveSnapshot: String? = null,
+    /**
+     * 这一轮按她的发言从短期库里召回的记忆（日期 + 正文，一行一条，见 MemoryRecall）。
+     *
+     * 召回结果原本只存在于那一次请求里，说完就没了：用户事后觉得"这条不该被想起来"，
+     * 界面拿不出东西让他指认。存下来之后在消息下方显示入口，点开可以逐条删。
+     *
+     * 只给界面看，组装请求时不读它；它不在 [parts] 里，复制、导出都不带。
+     */
+    val recallSnapshot: String? = null,
     // 请求期间生成的内部消息；该标记仅在内存中使用
     @Transient
     val isSynthetic: Boolean = false,

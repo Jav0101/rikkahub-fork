@@ -3,6 +3,7 @@ package me.rerere.rikkahub.data.ai
 import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.repository.MemoryWriteResult
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.ln
@@ -29,9 +30,16 @@ private const val RECALL_TOP_K = 3
 // 「今天」「准备」这种通用词能出现在十几条里，靠它们匹配等于没匹配
 private const val RARE_HOOK_MAX_DF = 6
 
-// 时间衰减：半衰期 7 天。旧公式是 21 天只降到 0.7，几乎不压旧条目；
-// 现在 7 天折半、14 天四分之一、21 天八分之一，和 21 天保留窗口刚好对上
-private const val RECENCY_HALF_LIFE_DAYS = 7.0
+// 时间衰减：半衰期 14 天（14 天折半、21 天剩三成半）。
+//
+// 这里踩过一次坑：先前按「越激进越好」调到 7 天，结果把强相关但两周前的记忆杀死了。
+// 起因是两路融合只吃名次不吃分数——词法那路把它排第一也只剩 1/61 分，向量那路被
+// 衰减压到 0.23 倍，合起来就输给两天前的弱相关条目。实测的例子：问「日记版什么时候上线」，
+// 库里那条余弦 0.828 是全场最高、词法也排第一，却因为写在 13 天前掉出前三。
+//
+// 7 天和 14 天在 25 条日常发言上表现一模一样，差别只在「答案在十几天前」的提问上：
+// 7 天漏 2 条，14 天漏 1 条。再往上（30 天、不衰减）不再有额外收益，所以取 14。
+private const val RECENCY_HALF_LIFE_DAYS = 14.0
 
 // 向量融合：词法名次与余弦名次的 RRF（k=60，只吃名次不吃分数）；余弦底闸 0.5（omemo 网关在同模型上实测校准）。
 // 纯向量命中（词法零命中）时向量是唯一证据，小模型对中文口语的语义判断不稳，门槛抬高，
@@ -60,6 +68,14 @@ data class RecallEntry(
 )
 
 /**
+ * 消息里留档的召回结果：日期和正文用制表符分隔，一行一条。
+ *
+ * 不用 JSON 是因为这份数据只给界面看一眼，出问题时能直接读懂比结构完整更要紧；
+ * 正文是单行的（[stamp] 逐行写），不会出现换行把一条拆成两条。
+ */
+private const val SNAPSHOT_SEPARATOR = "\t"
+
+/**
  * 短期召回库的解析、检索和滚动清理。
  *
  * 条目由做梦整理追加（见 MEMORY_RECALL_PROMPT），格式 "- (YYYY-MM-DD) 文本"；
@@ -79,6 +95,54 @@ object MemoryRecall {
     fun parse(content: String): List<RecallEntry> = content.lineSequence().mapNotNull { line ->
         parseLine(line)?.let { RecallEntry(it.date, it.text, it.block) }
     }.toList()
+
+    /**
+     * 把本轮召回压成一行行文本，存进消息里给界面看。
+     *
+     * 只留日期和正文：块标记、分数这些界面用不上，存了反而让格式更脆。
+     */
+    fun encodeSnapshot(entries: List<RecallEntry>): String = entries.joinToString("\n") {
+        "${it.date}$SNAPSHOT_SEPARATOR${it.text}"
+    }
+
+    /**
+     * 读回消息里的召回留档。解析不出的行直接跳过——老版本的消息、或者被外部改坏的数据，
+     * 都不该让界面崩掉或者显示半截。
+     */
+    fun decodeSnapshot(snapshot: String?): List<RecallEntry> = snapshot
+        ?.lineSequence()
+        ?.mapNotNull { line ->
+            val index = line.indexOf(SNAPSHOT_SEPARATOR)
+            if (index <= 0) return@mapNotNull null
+            val date = runCatching { LocalDate.parse(line.substring(0, index)) }.getOrNull()
+                ?: return@mapNotNull null
+            val text = line.substring(index + SNAPSHOT_SEPARATOR.length).trim()
+            text.takeIf { it.isNotEmpty() }?.let { RecallEntry(date, it) }
+        }
+        ?.toList()
+        .orEmpty()
+
+    /** 删掉条目之后的结果：新内容，以及被删掉的那些原始行（撤销时原样写回，块标记也跟着回来） */
+    data class Removal(val content: String, val removedLines: List<String>)
+
+    /**
+     * 从库内容里删掉这些条目；一条都没删到时返回 null，调用方据此跳过写入。
+     *
+     * 按正文精确匹配、不按日期：同一件事隔几天说一遍会写成多行，用户点的是"这件事别再想起来"，
+     * 只留其中一行等于没删。正文里没有换行，所以逐行比对就够。
+     */
+    fun removeEntries(content: String, texts: Set<String>): Removal? {
+        if (texts.isEmpty()) return null
+        val removed = mutableListOf<String>()
+        val kept = content.lines().filter { line ->
+            val parsed = parseLine(line) ?: return@filter true
+            if (parsed.text !in texts) return@filter true
+            removed += line
+            false
+        }
+        if (removed.isEmpty()) return null
+        return Removal(kept.joinToString("\n"), removed)
+    }
 
     /**
      * 滚动清理：丢掉 [RECALL_KEEP_DAYS] 天前的条目，同一天讲同一件事的只留一条，
@@ -385,6 +449,41 @@ object MemoryRecall {
         val file = repository.getFile(memoryId, RECALL_PATH) ?: return
         val trimmed = trim(file.content, LocalDate.now()) ?: return
         repository.writeFile(memoryId, RECALL_PATH, trimmed)
+    }
+
+    /**
+     * 界面上删掉这些条目，返回被删掉的原始行；返回空表示没删到或者没写成。
+     *
+     * 写完就完了：检索下一轮自然读不到它们，不需要另外记黑名单。
+     */
+    suspend fun removeEntries(
+        repository: MemoryRepository,
+        memoryId: String,
+        texts: Set<String>,
+    ): List<String> {
+        val file = repository.getFile(memoryId, RECALL_PATH) ?: return emptyList()
+        val removal = removeEntries(file.content, texts) ?: return emptyList()
+        return when (repository.writeFile(memoryId, RECALL_PATH, removal.content, ifVersion = file.version)) {
+            is MemoryWriteResult.Success -> removal.removedLines
+            // 版本对不上：整理刚写过这个文件。让界面提示没删成，别假装成功
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * 撤销删除：把原始行追加回文件末尾。
+     *
+     * 不按原位置插回去——检索和清理都按日期走，位置无所谓；追加既不用处理"插在文件中间"
+     * 的拼接，也不用担心原位置附近的行已经被别的写入改掉了。
+     */
+    suspend fun restoreEntries(repository: MemoryRepository, memoryId: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        val file = repository.getFile(memoryId, RECALL_PATH)
+        if (file == null) {
+            repository.writeFile(memoryId, RECALL_PATH, lines.joinToString("\n"))
+            return
+        }
+        repository.appendToFile(memoryId, RECALL_PATH, lines.joinToString("\n"), ifVersion = file.version)
     }
 
     private fun parseLine(line: String): ParsedEntry? {
