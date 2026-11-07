@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -51,12 +50,14 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.PencilEdit01
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.MemoryRecall
 import me.rerere.rikkahub.data.ai.RECALL_PATH
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.memoryTitleOf
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
+import me.rerere.rikkahub.ui.components.richtext.SelectableContent
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -240,7 +241,12 @@ fun MemoryFilePage(memoryId: String, path: String?) {
                 showBlockMarkerHint = base.path == RECALL_PATH,
             )
 
-            file != null -> MemoryFileDetail(innerPadding = innerPadding, file = file)
+            file != null -> MemoryFileDetail(
+                innerPadding = innerPadding,
+                file = file,
+                // recall 是追加写的，查看时倒过来，先看到今天
+                reverseEntries = file.path == RECALL_PATH,
+            )
 
             state is MemoryFileState.Missing -> Box(
                 modifier = Modifier
@@ -278,6 +284,7 @@ fun MemoryFilePage(memoryId: String, path: String?) {
 private fun MemoryFileDetail(
     innerPadding: PaddingValues,
     file: MemoryFile,
+    reverseEntries: Boolean = false,
 ) {
     Column(
         modifier = Modifier
@@ -313,9 +320,13 @@ private fun MemoryFileDetail(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        SelectionContainer {
+                        SelectableContent {
                             MarkdownBlock(
-                                content = file.displayBody,
+                                content = if (reverseEntries) {
+                                    MemoryRecall.displayOrder(file.displayBody)
+                                } else {
+                                    file.displayBody
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

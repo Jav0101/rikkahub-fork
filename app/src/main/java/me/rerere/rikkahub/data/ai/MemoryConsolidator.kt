@@ -251,6 +251,11 @@ class MemoryConsolidator(
         runCatching { MemoryRecall.trimStore(memoryRepository, memoryId) }
             .onFailure { Logging.log(TAG, "trim recall $memoryId: $it") }
 
+        // 已整理的日记过了保鲜期就删：内容早就榨成 recall 条目了，再留着只是占地方。
+        // 放在整理之后而不是启动时，是为了让「整理完成」成为唯一的触发点
+        runCatching { purgeDigestedBlocks(memoryRepository, memoryId) }
+            .onFailure { Logging.log(TAG, "purge diary $memoryId: $it") }
+
         // 清理后同步向量侧车索引：补嵌新条目、裁掉旧向量；失败不影响整理结果
         if (settings.vectorRecallEnabled) {
             runCatching { recallVectorStore.syncAfterConsolidation(memoryId) }

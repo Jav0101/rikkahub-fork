@@ -97,6 +97,18 @@ object MemoryRecall {
     }.toList()
 
     /**
+     * 查看用的顺序：新的在上。
+     *
+     * 文件本身是追加写的，今天那几行永远在末尾；界面从上往下读，第一条看到的也该是今天，
+     * 否则每回检查当天写了什么都要一路拉到底。只影响查看——编辑页拿的仍是原文，
+     * 照原顺序写回去，不会把文件倒过来。
+     *
+     * 空行一并去掉：倒过来之后它们会散在条目之间，Markdown 会把一条清单切成好几段。
+     */
+    fun displayOrder(content: String): String =
+        content.lineSequence().filter { it.isNotBlank() }.toList().asReversed().joinToString("\n")
+
+    /**
      * 把本轮召回压成一行行文本，存进消息里给界面看。
      *
      * 只留日期和正文：块标记、分数这些界面用不上，存了反而让格式更脆。

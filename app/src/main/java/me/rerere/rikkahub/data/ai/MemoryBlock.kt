@@ -16,6 +16,19 @@ private const val TAG = "MemoryBlock"
 
 private val STATUS_LINE = Regex("(?m)^status:.*$")
 
+/** 整理完成时刻那一行。老块没有，补盖一次之后就一直在 */
+private val DIGESTED_AT_LINE = Regex("(?m)^digestedAt:.*$")
+
+private const val MILLIS_PER_DAY = 24L * 60 * 60 * 1000
+
+/**
+ * 已整理的日记再留几天。
+ *
+ * 注入窗口约 2500 token，从新到旧填，大致就是最近一周；再往后它既进不了上下文，
+ * 也没有别的地方会读它，留着只剩占地方。七天是「还能当历史锚点」和「已经开始白占」的分界。
+ */
+internal const val DIGESTED_KEEP_DAYS = 7L
+
 private val BLOCK_NAME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss")
 
 /**
@@ -38,6 +51,8 @@ data class MemoryBlock(
     val fromMs: Long?,
     val toMs: Long?,
     val summary: String,
+    /** 整理完成的时刻（epoch millis）。过期清理从它起算；升级前整理好的老块没有 */
+    val digestedAt: Long? = null,
 ) {
     enum class Status { PENDING, DIGESTED }
 
@@ -72,6 +87,7 @@ data class MemoryBlock(
                 fromMs = file.metaLong("fromMs"),
                 toMs = file.metaLong("toMs"),
                 summary = file.body.trim(),
+                digestedAt = file.metaLong("digestedAt"),
             )
         }
 
@@ -133,22 +149,80 @@ data class MemoryBlock(
 }
 
 /**
- * 把块标成已整理。
+ * 把块标成已整理，同时记下整理完成的时刻。
  *
- * 只改 frontmatter 那一行，正文一个字不动——正文是给人看的日记，
+ * 只改 frontmatter 那两行，正文一个字不动——正文是给人看的日记，
  * 改状态不该让它跟着变版本。失败只记日志：块留在待整理，下次会重做一遍，
  * 顶多多几条重复的 recall 条目，比把内容弄丢好。
  */
 suspend fun markBlockDigested(repository: MemoryRepository, memoryId: String, block: MemoryBlock) {
     if (!block.isPending) return
     val file = repository.getFile(memoryId, block.path) ?: return
-    val updated = file.content.replaceFirst(STATUS_LINE, "status: digested")
+    val updated = digestStamp(file.content, System.currentTimeMillis())
     if (updated == file.content) return
     runCatching {
         // touch = false：翻状态不算内容更新，别把「更新于」刷成刚才，
         // 否则看起来像摘要被重写了。版本的乐观锁用的是内容哈希，不受影响
         repository.writeFile(memoryId, block.path, updated, file.version, touch = false)
     }.onFailure { Logging.log(TAG, "mark digested ${block.path}: $it") }
+}
+
+/**
+ * 在 status 那行后面补一行整理完成时刻。
+ *
+ * 起算点用「整理完成的那一刻」，不是块的日期：积压三个月的日记一整理完就会被当成老古董，
+ * 刚盖上章就删，看起来像整理把内容吃掉了。按完成时刻算，它还能老老实实再当七天历史锚点。
+ *
+ * 已经有这一行就原样返回，重复调用不会把时间戳刷新成现在——那会让它永远不到期。
+ */
+private fun digestStamp(content: String, now: Long): String {
+    if (DIGESTED_AT_LINE.containsMatchIn(content)) return content
+    return content.replaceFirst(STATUS_LINE, "status: digested\ndigestedAt: $now")
+}
+
+/**
+ * 清掉过期的已整理日记，返回删掉几个。
+ *
+ * 返回值只给日志看，不写进整理结果——那不是用户需要看到的东西。
+ *
+ * 没有 [MemoryBlock.digestedAt] 的老块这一轮只补盖时间戳、不删。拿块的日期兜底的话，
+ * 升级当天会把积攒的日记一次性清空——那不是清理，是失忆。
+ */
+suspend fun purgeDigestedBlocks(
+    repository: MemoryRepository,
+    memoryId: String,
+    now: Long = System.currentTimeMillis(),
+): Int {
+    var deleted = 0
+    for (block in repository.getFiles(memoryId).mapNotNull { MemoryBlock.parse(it) }) {
+        if (block.isPending) continue
+        val digestedAt = block.digestedAt
+        if (digestedAt == null) {
+            stampDigestedAt(repository, memoryId, block, now)
+            continue
+        }
+        if (now - digestedAt < DIGESTED_KEEP_DAYS * MILLIS_PER_DAY) continue
+        val result = runCatching { repository.deleteFile(memoryId, block.path) }
+            .onFailure { Logging.log(TAG, "purge ${block.path}: $it") }
+            .getOrNull()
+        if (result is MemoryWriteResult.Success) deleted++
+    }
+    return deleted
+}
+
+/** 给升级前整理好的老块补一个起算点，让它从现在开始算七天 */
+private suspend fun stampDigestedAt(
+    repository: MemoryRepository,
+    memoryId: String,
+    block: MemoryBlock,
+    now: Long,
+) {
+    val file = repository.getFile(memoryId, block.path) ?: return
+    val updated = digestStamp(file.content, now)
+    if (updated == file.content) return
+    runCatching {
+        repository.writeFile(memoryId, block.path, updated, file.version, touch = false)
+    }.onFailure { Logging.log(TAG, "stamp digestedAt ${block.path}: $it") }
 }
 
 /** 待整理的块，按覆盖范围的时间正序 */
