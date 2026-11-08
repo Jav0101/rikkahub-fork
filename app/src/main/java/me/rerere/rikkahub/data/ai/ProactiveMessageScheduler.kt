@@ -118,11 +118,21 @@ class ProactiveMessageScheduler(
         val schedule = ProactiveSchedule.of(assistant)
         val now = LocalTime.now()
         val window = assistant.dndWindow()
-        if (window != null && isInDnd(now, window.first, window.second)) {
-            // 免打扰期间不打扰，但也不能让链条断掉：排到结束后再错开一个间隔
-            val delay = minutesUntilDndEnd(now, window.first, window.second) + schedule.nextDelayMinutes()
-            enqueue(assistantId, schedule, ExistingWorkPolicy.REPLACE, delay)
-            return
+        if (window != null) {
+            if (isInDnd(now, window.first, window.second)) {
+                // 免打扰期间不打扰，但也不能让链条断掉：排到结束后再错开一个间隔
+                val delay = minutesUntilDndEnd(now, window.first, window.second) + schedule.nextDelayMinutes()
+                enqueue(assistantId, schedule, ExistingWorkPolicy.REPLACE, delay)
+                return
+            }
+            // 免打扰刚结束：把这一轮重新锚到结束时刻上再等一个间隔。
+            // 系统在深度休眠时会把定时任务压到设备醒来才执行，那时早就过了免打扰，
+            // 只看「现在在不在免打扰里」会让它当场补发——用户设的间隔就白设了
+            val cooldown = dndCooldownMinutes(now, window.first, window.second, schedule)
+            if (cooldown != null) {
+                enqueue(assistantId, schedule, ExistingWorkPolicy.REPLACE, cooldown)
+                return
+            }
         }
         try {
             chatService.proactiveTick(assistantId)
@@ -184,8 +194,40 @@ internal fun isInDnd(now: LocalTime, start: LocalTime, end: LocalTime): Boolean 
 /** 离免打扰结束还有多少分钟，已经过了就按明天算 */
 internal fun minutesUntilDndEnd(now: LocalTime, start: LocalTime, end: LocalTime): Long {
     if (!isInDnd(now, start, end)) return 0
-    val today = Duration.between(now, end).toMinutes()
+    // 向上取整：只剩 30 秒也要算 1 分钟。截断成 0 会被当成「已经结束了」，
+    // 于是排到明天同一时刻，当天那次就凭空少掉
+    val seconds = Duration.between(now, end).toSeconds()
+    val today = if (seconds > 0) (seconds + 59) / 60 else seconds / 60
     return if (today > 0) today else today + 24 * 60
+}
+
+/**
+ * 距离上一次免打扰结束过了多少分钟；正在免打扰里、或者免打扰没开时返回 null。
+ *
+ * 只在「结束之后、下次开始之前」那一段有意义，跨零点的窗口也照样算得对。
+ */
+internal fun minutesSinceDndEnd(now: LocalTime, start: LocalTime, end: LocalTime): Long? {
+    if (start == end || isInDnd(now, start, end)) return null
+    val seconds = now.toSecondOfDay() - end.toSecondOfDay()
+    val forward = ((seconds.toLong() % 86400) + 86400) % 86400
+    return forward / 60
+}
+
+/**
+ * 免打扰刚结束时这一轮要推迟多少分钟；不需要推迟时返回 null。
+ *
+ * 判据是「结束到现在还没满一个最短间隔」——那种情况下，这一轮应该被当成从结束时刻起算，
+ * 而不是从被唤醒的那一刻起算。只在真有睡眠延迟时才会命中，正常准点触发的链条不会走到这里。
+ */
+internal fun dndCooldownMinutes(
+    now: LocalTime,
+    start: LocalTime,
+    end: LocalTime,
+    schedule: ProactiveSchedule,
+): Long? {
+    val sinceEnd = minutesSinceDndEnd(now, start, end) ?: return null
+    if (sinceEnd >= schedule.minMinutes) return null
+    return (schedule.nextDelayMinutes() - sinceEnd).takeIf { it > 0 }
 }
 
 /** 免打扰的两端；任一端解析不了或起止相同，就当没开 */

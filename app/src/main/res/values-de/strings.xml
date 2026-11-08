@@ -1814,7 +1814,7 @@
   <string name="proactive_weather_manual_hint">Format: Breite,Länge, z. B. 30.27,120.15</string>
   <string name="proactive_weather_manual_invalid">Falsches Format, bitte „Breite,Länge“</string>
   <string name="setting_provider_cache_discount">Umfang proaktiver Nachrichten</string>
-  <string name="setting_provider_cache_discount_desc">An: voller Kontext mit stabilem Präfix, damit der Cache am besten greift. Aus: nur System-Prompt, Langzeitgedächtnis, neueste Zusammenfassung und die letzten 8 Runden.</string>
+  <string name="setting_provider_cache_discount_desc">An: voller Kontext mit stabilem Präfix, damit der Cache am besten greift. Aus: nur System-Prompt, Langzeitgedächtnis, neueste Zusammenfassung und die letzten 16 Runden.</string>
   <string name="assistant_page_memory_injection_pending">%1$d ausstehend</string>
   <string name="assistant_page_memory_injection_digested">%1$d abgelegt</string>
   <string name="assistant_page_memory_diary_expand">%1$d weitere anzeigen</string>

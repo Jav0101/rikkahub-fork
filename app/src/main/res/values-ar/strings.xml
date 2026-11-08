@@ -1811,7 +1811,7 @@
   <string name="proactive_weather_manual_hint">الصيغة: خط العرض,خط الطول، مثال 30.27,120.15</string>
   <string name="proactive_weather_manual_invalid">الصيغة غير صحيحة، استخدم «خط العرض,خط الطول»</string>
   <string name="setting_provider_cache_discount">حجم الرسائل التلقائية</string>
-  <string name="setting_provider_cache_discount_desc">مفعّل: يُرسل السياق الكامل مع بقاء البداية ثابتة، فتكون إصابة ذاكرة التخزين المؤقت أعلى. معطّل: يُرسل موجه النظام والذاكرة طويلة الأمد وأحدث ملخص وآخر 8 جولات فقط.</string>
+  <string name="setting_provider_cache_discount_desc">مفعّل: يُرسل السياق الكامل مع بقاء البداية ثابتة، فتكون إصابة ذاكرة التخزين المؤقت أعلى. معطّل: يُرسل موجه النظام والذاكرة طويلة الأمد وأحدث ملخص وآخر 16 جولات فقط.</string>
   <string name="assistant_page_memory_injection_pending">%1$d قيد الانتظار</string>
   <string name="assistant_page_memory_injection_digested">%1$d مؤرشفة</string>
   <string name="assistant_page_memory_diary_expand">عرض %1$d أخرى</string>

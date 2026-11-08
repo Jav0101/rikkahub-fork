@@ -1813,7 +1813,7 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="proactive_weather_manual_hint">形式：緯度,経度（例 30.27,120.15）</string>
   <string name="proactive_weather_manual_invalid">形式が正しくありません（緯度,経度）</string>
   <string name="setting_provider_cache_discount">自発メッセージの送信量</string>
-  <string name="setting_provider_cache_discount_desc">オン：完全なコンテキストを送り、前方一致を保つのでキャッシュが最も効く。オフ：システムプロンプト・長期記憶・最新の要約・直近8ターンのみ。</string>
+  <string name="setting_provider_cache_discount_desc">オン：完全なコンテキストを送り、前方一致を保つのでキャッシュが最も効く。オフ：システムプロンプト・長期記憶・最新の要約・直近16ターンのみ。</string>
   <string name="assistant_page_memory_injection_pending">未整理 %1$d 件</string>
   <string name="assistant_page_memory_injection_digested">整理済み %1$d 件</string>
   <string name="assistant_page_memory_diary_expand">残り %1$d 件を表示</string>

@@ -1859,7 +1859,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="proactive_weather_manual_hint">格式：纬度,经度，例如 30.27,120.15</string>
   <string name="proactive_weather_manual_invalid">格式不对，用「纬度,经度」</string>
   <string name="setting_provider_cache_discount">主动消息发送量</string>
-  <string name="setting_provider_cache_discount_desc">开启：发送完整上下文，保持前缀稳定，缓存命中最高；关闭：只发系统提示词、长期记忆、最新摘要和最近 8 轮对话。</string>
+  <string name="setting_provider_cache_discount_desc">开启：发送完整上下文，保持前缀稳定，缓存命中最高；关闭：只发系统提示词、长期记忆、最新摘要和最近 16 轮对话。</string>
   <string name="background_tasks_running">后台任务：%1$d 个运行中</string>
   <string name="background_tasks_title">后台任务</string>
   <string name="background_tasks_empty">此对话中没有后台任务</string>

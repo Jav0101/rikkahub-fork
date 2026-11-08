@@ -1813,7 +1813,7 @@
   <string name="proactive_weather_manual_hint">Формат: широта,долгота, напр. 30.27,120.15</string>
   <string name="proactive_weather_manual_invalid">Неверный формат, нужно «широта,долгота»</string>
   <string name="setting_provider_cache_discount">Объём инициативных сообщений</string>
-  <string name="setting_provider_cache_discount_desc">Вкл.: полный контекст со стабильным префиксом — кэш попадает чаще всего. Выкл.: только системный промпт, долгая память, свежая сводка и последние 8 ходов.</string>
+  <string name="setting_provider_cache_discount_desc">Вкл.: полный контекст со стабильным префиксом — кэш попадает чаще всего. Выкл.: только системный промпт, долгая память, свежая сводка и последние 16 ходов.</string>
   <string name="assistant_page_memory_injection_pending">%1$d в очереди</string>
   <string name="assistant_page_memory_injection_digested">%1$d обработано</string>
   <string name="assistant_page_memory_diary_expand">Показать ещё %1$d</string>

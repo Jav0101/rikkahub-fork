@@ -1856,7 +1856,7 @@
   <string name="proactive_weather_manual_hint">Format: latitude,longitude, e.g. 30.27,120.15</string>
   <string name="proactive_weather_manual_invalid">Wrong format, use \"latitude,longitude\"</string>
   <string name="setting_provider_cache_discount">Proactive message context</string>
-  <string name="setting_provider_cache_discount_desc">On: the full context with a stable prefix, so the cache hits most. Off: only the system prompt, long-term memory, the newest summary and the last 8 turns.</string>
+  <string name="setting_provider_cache_discount_desc">On: the full context with a stable prefix, so the cache hits most. Off: only the system prompt, long-term memory, the newest summary and the last 16 turns.</string>
   <string name="background_tasks_running">Background tasks: %1$d running</string>
   <string name="background_tasks_title">Background tasks</string>
   <string name="background_tasks_empty">No background tasks in this conversation</string>

@@ -510,7 +510,7 @@ val cacheHitDiscount: Boolean = true
 val contextMessages = if (turn.providerSetting.cacheHitDiscount) {
     conversation.currentMessages
 } else {
-    conversation.currentMessages.trimForProactive()   // 检查点 + 最近 8 轮
+    conversation.currentMessages.trimForProactive()   // 检查点 + 最近 16 轮
 }
 ```
 
@@ -570,7 +570,7 @@ cacheHitDiscount: Boolean = true
 ### P1 — 好用（已完成）
 
 - 应用使用情况：复用 `computeForegroundTime`，今日 TOP3 + 当前前台应用，写进指令最后一行
-- 精简上下文模式：`ProviderSetting.cacheHitDiscount`（默认 true），关掉后只发检查点 + 最近 8 轮
+- 精简上下文模式：`ProviderSetting.cacheHitDiscount`（默认 true），关掉后只发检查点 + 最近 16 轮
 - 后台限制检测：`ActivityManager.isBackgroundRestricted()`，设置页红字提示 + 跳转
 - DND 时间选择器已经是 Material3 `TimePicker`（P0 顺手做了）
 

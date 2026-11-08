@@ -1836,7 +1836,7 @@
   <string name="proactive_weather_manual_hint">格式：緯度,經度，例如 30.27,120.15</string>
   <string name="proactive_weather_manual_invalid">格式不對，用「緯度,經度」</string>
   <string name="setting_provider_cache_discount">主動訊息發送量</string>
-  <string name="setting_provider_cache_discount_desc">開啟：傳送完整上下文，保持前綴穩定，快取命中最高；關閉：只傳系統提示詞、長期記憶、最新摘要和最近 8 輪對話。</string>
+  <string name="setting_provider_cache_discount_desc">開啟：傳送完整上下文，保持前綴穩定，快取命中最高；關閉：只傳系統提示詞、長期記憶、最新摘要和最近 16 輪對話。</string>
   <string name="background_tasks_running">背景任務：%1$d 個執行中</string>
   <string name="background_tasks_title">背景任務</string>
   <string name="background_tasks_empty">此對話中沒有背景任務</string>

@@ -1813,7 +1813,7 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="proactive_weather_manual_hint">형식: 위도,경도 (예: 30.27,120.15)</string>
   <string name="proactive_weather_manual_invalid">형식이 잘못되었습니다 (위도,경도)</string>
   <string name="setting_provider_cache_discount">자발적 메시지 전송량</string>
-  <string name="setting_provider_cache_discount_desc">켜짐: 전체 컨텍스트를 보내고 앞부분이 일정해 캐시 적중이 가장 높음. 꺼짐: 시스템 프롬프트, 장기 기억, 최신 요약, 최근 8턴만.</string>
+  <string name="setting_provider_cache_discount_desc">켜짐: 전체 컨텍스트를 보내고 앞부분이 일정해 캐시 적중이 가장 높음. 꺼짐: 시스템 프롬프트, 장기 기억, 최신 요약, 최근 16턴만.</string>
   <string name="assistant_page_memory_injection_pending">미정리 %1$d개</string>
   <string name="assistant_page_memory_injection_digested">정리됨 %1$d개</string>
   <string name="assistant_page_memory_diary_expand">나머지 %1$d개 펼치기</string>

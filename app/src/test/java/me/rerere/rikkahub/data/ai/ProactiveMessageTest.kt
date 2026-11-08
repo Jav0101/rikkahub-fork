@@ -157,6 +157,57 @@ class ProactiveMessageTest {
         assertEquals(0L, minutesUntilDndEnd(LocalTime.of(12, 0), start, end))
     }
 
+    @Test
+    fun `结束前最后一分钟按一分钟算 不会被当成已经结束`() {
+        val start = LocalTime.of(22, 30)
+        val end = LocalTime.of(5, 0)
+
+        // 只剩 30 秒时截断成 0，原来会被算成「已经过了」，直接排到明天
+        assertEquals(1L, minutesUntilDndEnd(LocalTime.of(4, 59, 30), start, end))
+        assertEquals(1L, minutesUntilDndEnd(LocalTime.of(4, 59, 0), start, end))
+    }
+
+    @Test
+    fun `免打扰结束后能算出过了多少分钟`() {
+        val start = LocalTime.of(22, 30)
+        val end = LocalTime.of(5, 0)
+
+        assertEquals(58L, minutesSinceDndEnd(LocalTime.of(5, 58), start, end))
+        assertEquals(0L, minutesSinceDndEnd(LocalTime.of(5, 0), start, end))
+        assertNull(minutesSinceDndEnd(LocalTime.of(3, 0), start, end))
+    }
+
+    @Test
+    fun `同一天的免打扰也算得对`() {
+        val start = LocalTime.of(12, 0)
+        val end = LocalTime.of(14, 0)
+
+        assertEquals(10L, minutesSinceDndEnd(LocalTime.of(14, 10), start, end))
+        assertNull(minutesSinceDndEnd(LocalTime.of(13, 0), start, end))
+    }
+
+    @Test
+    fun `休眠被压到醒来才跑时 这一轮重新锚到免打扰结束时刻`() {
+        val start = LocalTime.of(22, 30)
+        val end = LocalTime.of(5, 0)
+        val schedule = ProactiveSchedule(minMinutes = 90, maxMinutes = 120)
+
+        // 用户实际遇到的那次：5:00 结束，5:58 才发——比最短间隔还早 32 分钟
+        val delay = dndCooldownMinutes(LocalTime.of(5, 58), start, end, schedule)!!
+
+        val fireAt = LocalTime.of(5, 58).plusMinutes(delay)
+        assertTrue("实际排到 $fireAt", fireAt >= LocalTime.of(6, 30) && fireAt <= LocalTime.of(7, 0))
+    }
+
+    @Test
+    fun `已经过了最短间隔就不再推迟`() {
+        val start = LocalTime.of(22, 30)
+        val end = LocalTime.of(5, 0)
+        val schedule = ProactiveSchedule(minMinutes = 90, maxMinutes = 120)
+
+        assertNull(dndCooldownMinutes(LocalTime.of(7, 30), start, end, schedule))
+    }
+
     // ---- 指令 ----
 
     @Test

@@ -97,8 +97,13 @@ internal fun buildProactiveSnapshot(usage: ProactiveUsage?, weather: String?): S
     return "【推送时数据：" + parts.joinToString("。") + "】"
 }
 
-/** 精简模式下保留的轮数：一轮 = 一次 user + 一次 assistant */
-private const val PROACTIVE_TRIM_TURNS = 8
+/**
+ * 精简模式下保留的轮数：一轮 = 一次 user + 一次 assistant。
+ *
+ * 取 16 轮是为了让主动消息能接上前一天的半截话题：8 轮常常刚好切在「刚开了个头」的位置，
+ * 模型只能凭记忆文件猜上下文。
+ */
+private const val PROACTIVE_TRIM_TURNS = 16
 /**
  * 精简上下文：最后一个压缩检查点 + 最近几轮。
  *
