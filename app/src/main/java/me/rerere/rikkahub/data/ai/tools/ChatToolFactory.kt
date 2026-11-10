@@ -8,6 +8,8 @@ import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.RecallVectorStore
+import me.rerere.rikkahub.data.ai.ScheduledMessageScheduler
+import me.rerere.rikkahub.data.ai.ScheduledMessageStore
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.datastore.Settings
@@ -48,6 +50,8 @@ class ChatToolFactory(
     private val workspaceRepository: WorkspaceRepository,
     private val recallVectorStore: RecallVectorStore,
     private val backgroundShellManager: BackgroundShellManager,
+    private val scheduledMessageStore: ScheduledMessageStore,
+    private val scheduledMessageScheduler: ScheduledMessageScheduler,
 ) {
     suspend fun createTools(
         settings: Settings,
@@ -59,6 +63,19 @@ class ChatToolFactory(
         val workspaceTools =
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
         val tools = buildList {
+            // 定时纸条：整块跟着开关走。关掉时工具和它那段说明都不进请求，
+            // 模型不会惦记一个它没有的能力，也不白占 token。
+            // 记忆关着时也不给：投递按记忆库找窗口，没有库就没有能落到的地方
+            if (assistant.enableMemory && assistant.enableScheduledMessage) {
+                addAll(
+                    createScheduledMessageTools(
+                        store = scheduledMessageStore,
+                        scheduler = scheduledMessageScheduler,
+                        assistant = assistant,
+                        conversationId = conversationId,
+                    )
+                )
+            }
             if (assistant.enableMemory) {
                 addAll(
                     buildMemoryTools(

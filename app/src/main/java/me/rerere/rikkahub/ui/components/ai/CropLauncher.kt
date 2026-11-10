@@ -28,7 +28,8 @@ import java.io.File
  */
 @Composable
 internal fun useCropLauncher(
-    onCroppedImageReady: (Uri) -> Unit,
+    // 回调是挂起的：调用方可能要把图压一遍再收下，文件必须等它读完才能删
+    onCroppedImageReady: suspend (Uri) -> Unit,
     onCleanup: (() -> Unit)? = null,
     aspectRatio: Float? = null,
 ): (Uri) -> Unit {

@@ -65,6 +65,9 @@ data class Assistant(
     val proactiveWeatherLastAt: Long = 0, // 上一次附带天气的时间（epoch millis），0 表示从未带过
     val proactiveWeatherDay: String = "", // 上次附带那天的日期（yyyy-MM-dd），配合次数做每日上限
     val proactiveWeatherCount: Int = 0, // 上次附带那天的已用次数
+    // 允许它自己在对话里约一个时刻，到点主动开口。纸条投递是跨助手的（同一个记忆库），
+    // 所以这个开关也按库统一，见 MemorySharing
+    val enableScheduledMessage: Boolean = false,
 )
 
 @Serializable

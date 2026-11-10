@@ -52,6 +52,8 @@ internal fun rememberChatAttachmentPickerActions(
     val resources = LocalResources.current
     val toaster = LocalToaster.current
     val filesManager: FilesManager = koinInject()
+    val scope = rememberCoroutineScope()
+    val imageMaxEdge = setting.displaySetting.imageCompressMaxEdge
     val cameraPermission = rememberPermissionState(PermissionCamera)
     PermissionManager(permissionState = cameraPermission)
 
@@ -59,7 +61,9 @@ internal fun rememberChatAttachmentPickerActions(
     var cameraOutputFile by remember { mutableStateOf<File?>(null) }
     val launchCameraCrop = useCropLauncher(
         onCroppedImageReady = { croppedUri ->
-            inputState.addImages(filesManager.createChatFilesByContents(listOf(croppedUri)))
+            inputState.addImages(
+                filesManager.createChatFilesWithImageCompression(listOf(croppedUri), imageMaxEdge)
+            )
             onAttachmentAdded()
         },
         onCleanup = {
@@ -71,11 +75,18 @@ internal fun rememberChatAttachmentPickerActions(
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captureSuccessful ->
         if (captureSuccessful && cameraOutputUri != null) {
             if (setting.displaySetting.skipCropImage) {
-                inputState.addImages(filesManager.createChatFilesByContents(listOf(cameraOutputUri!!)))
-                cameraOutputFile?.delete()
+                // 先把当前这张摘出来再清状态：压缩在后台跑，期间用户可能又拍了一张
+                val capturedUri = cameraOutputUri!!
+                val capturedFile = cameraOutputFile
                 cameraOutputFile = null
                 cameraOutputUri = null
-                onAttachmentAdded()
+                scope.launch {
+                    inputState.addImages(
+                        filesManager.createChatFilesWithImageCompression(listOf(capturedUri), imageMaxEdge)
+                    )
+                    capturedFile?.delete()
+                    onAttachmentAdded()
+                }
             } else {
                 launchCameraCrop(cameraOutputUri!!)
             }
@@ -101,7 +112,9 @@ internal fun rememberChatAttachmentPickerActions(
 
     val launchImageCrop = useCropLauncher(
         onCroppedImageReady = { croppedUri ->
-            inputState.addImages(filesManager.createChatFilesByContents(listOf(croppedUri)))
+            inputState.addImages(
+                filesManager.createChatFilesWithImageCompression(listOf(croppedUri), imageMaxEdge)
+            )
             onAttachmentAdded()
         },
     )
@@ -112,8 +125,12 @@ internal fun rememberChatAttachmentPickerActions(
                 if (!setting.displaySetting.skipCropImage && selectedUris.size == 1) {
                     launchImageCrop(selectedUris.first())
                 } else {
-                    inputState.addImages(filesManager.createChatFilesByContents(selectedUris))
-                    onAttachmentAdded()
+                    scope.launch {
+                        inputState.addImages(
+                            filesManager.createChatFilesWithImageCompression(selectedUris, imageMaxEdge)
+                        )
+                        onAttachmentAdded()
+                    }
                 }
             } else {
                 Log.d("ImagePickButton", "No images selected")
@@ -167,7 +184,6 @@ internal fun rememberChatAttachmentPickerActions(
             }
         }
 
-    val scope = rememberCoroutineScope()
     var showSketch by remember { mutableStateOf(false) }
     if (showSketch) {
         SketchDialog(

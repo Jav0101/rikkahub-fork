@@ -98,6 +98,52 @@ internal fun buildProactiveSnapshot(usage: ProactiveUsage?, weather: String?): S
 }
 
 /**
+ * 定时纸条的指令：到点被唤醒，手上只有当初写给自己的那张纸条。
+ *
+ * 和随机触发最大的不同是"为什么现在开口"已经由纸条回答了，所以这里不复述间隔、
+ * 不摆出"你可以开口也可以不开口"的选择——它当初已经决定要开口了。留一条 [PASS] 的退路，
+ * 是因为隔了半天事情可能已经不需要提了，硬说一句反而奇怪。
+ *
+ * 便签的正文和前因分开给，模型才知道哪句是"要说的"、哪句是"背景"。
+ */
+internal fun buildScheduledMessageInstruction(
+    now: ZonedDateTime,
+    note: String,
+    context: String,
+    minutesSinceUserMessage: Long?,
+    minutesSinceAssistantMessage: Long?,
+): String = buildString {
+    append("[定时纸条] 现在 ")
+    append(now.format(CLOCK_FORMAT))
+    append("（")
+    append(weekdayName(now.dayOfWeek.value))
+    appendLine("）。")
+    appendLine("这是你之前写给自己的纸条：")
+    append("- 要做什么：")
+    appendLine(note.trim())
+    if (context.isNotBlank()) {
+        append("- 前因：")
+        appendLine(context.trim())
+    }
+    if (minutesSinceUserMessage != null) {
+        append("距对方最后一条消息 ")
+        append(durationText(minutesSinceUserMessage))
+        appendLine("。")
+    }
+    if (minutesSinceAssistantMessage != null) {
+        append("距你最后一次发言 ")
+        append(durationText(minutesSinceAssistantMessage))
+        appendLine("。")
+    }
+    appendLine()
+    appendLine("- 照着纸条说，一到两句，不要铺垫")
+    appendLine("- 不要说这是定时消息，也不要提纸条这回事")
+    appendLine("- 这事已经没必要说了就只回 [PASS]")
+    appendLine()
+    append("不要调用任何工具。")
+}
+
+/**
  * 精简模式下保留的轮数：一轮 = 一次 user + 一次 assistant。
  *
  * 取 16 轮是为了让主动消息能接上前一天的半截话题：8 轮常常刚好切在「刚开了个头」的位置，

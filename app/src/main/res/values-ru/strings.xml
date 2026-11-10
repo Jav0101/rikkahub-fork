@@ -668,6 +668,9 @@
   <string name="setting_display_page_show_user_avatar_title">Показывать аватар пользователя</string>
   <string name="setting_display_page_skip_crop_image_desc">Пропустить обрезку после импорта изображений или съёмки</string>
   <string name="setting_display_page_skip_crop_image_title">Пропустить редактирование изображения</string>
+  <string name="setting_display_page_image_compress_title">Сжимать изображения перед отправкой</string>
+  <string name="setting_display_page_image_compress_desc">После выбора изображение пропорционально уменьшается по длинной стороне; без обрезки, оригинал не сохраняется</string>
+  <string name="setting_display_page_image_compress_off">Выкл.</string>
   <string name="setting_display_page_title">Настройки отображения</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">Если включено, TTS читает только текст в кавычках</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS читать только цитированный контент</string>
@@ -1804,6 +1807,10 @@
   <string name="proactive_restricted_desc">Инициативные сообщения не будут отправляться. Нажмите, чтобы разрешить фоновую работу в настройках системы</string>
   <string name="proactive_usage_title">Передавать статистику приложений</string>
   <string name="proactive_usage_desc">Сообщает модели, чем вы пользовались. Нужно разрешение на доступ к статистике, без него данные пропускаются</string>
+  <string name="proactive_scheduled_title">Запланированные сообщения</string>
+  <string name="proactive_scheduled_desc">Позволяет назначить время и заговорить самостоятельно. Сообщение придёт в последнее активное окно этой библиотеки памяти</string>
+  <string name="proactive_scheduled_empty">Ничего не запланировано</string>
+  <string name="proactive_scheduled_need_memory">Сначала нужно включить память</string>
   <string name="proactive_weather_title">Добавлять погоду</string>
   <string name="proactive_weather_desc">Иногда упоминает погоду. Модель знает погоду, но не знает, где вы</string>
   <string name="proactive_weather_place">Место</string>

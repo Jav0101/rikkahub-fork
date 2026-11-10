@@ -159,6 +159,8 @@ data class DisplaySetting(
     val fontSizeRatio: Float = 1.0f,
     val enableMessageGenerationHapticEffect: Boolean = false,
     val skipCropImage: Boolean = true,
+    // 发送图片前压到长边不超过这个值（等比、不裁剪）；0 = 不压缩
+    val imageCompressMaxEdge: Int = 0,
     val enableNotificationOnMessageGeneration: Boolean = false,
     val enableLiveUpdateNotification: Boolean = false,
     val enableFloatingChatWindow: Boolean = false,

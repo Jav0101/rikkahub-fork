@@ -10,6 +10,8 @@ import me.rerere.rikkahub.data.ai.OnnxEmbedder
 import me.rerere.rikkahub.data.ai.ProactiveWeatherProvider
 import me.rerere.rikkahub.data.ai.RecallVector
 import me.rerere.rikkahub.data.ai.RecallVectorStore
+import me.rerere.rikkahub.data.ai.ScheduledMessageScheduler
+import me.rerere.rikkahub.data.ai.ScheduledMessageStore
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.event.AppEventBus
@@ -116,8 +118,13 @@ val appModule = module {
             workspaceRepository = get(),
             recallVectorStore = get(),
             backgroundShellManager = get(),
+            scheduledMessageStore = get(),
+            scheduledMessageScheduler = get(),
         )
     }
+
+    single { ScheduledMessageStore(context = get()) }
+    single { ScheduledMessageScheduler(context = get()) }
 
     single {
         BackgroundShellManager(
@@ -174,6 +181,8 @@ val appModule = module {
             memoryRepository = get(),
             proactiveWeather = get(),
             backgroundShellManager = get(),
+            scheduledMessageStore = get(),
+            scheduledMessageScheduler = get(),
         )
     }
 

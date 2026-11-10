@@ -144,6 +144,49 @@ class FilesManager(
         return newUris
     }
 
+    /**
+     * 导入聊天附件，图片按 [maxEdge] 等比压缩后落盘；非图片原样复制。
+     *
+     * 压不了（已经是小图、动图、解码失败）也退回原样复制，不会因为压缩失败丢附件。
+     * 压缩后的文件就是消息里实际发送的那份，原图不保留。
+     */
+    suspend fun createChatFilesWithImageCompression(uris: List<Uri>, maxEdge: Int): List<Uri> = withContext(Dispatchers.IO) {
+        if (maxEdge <= 0) return@withContext createChatFilesByContents(uris)
+        val dir = context.filesDir.resolve(FileFolders.UPLOAD)
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        val newUris = mutableListOf<Uri>()
+        uris.forEach { uri ->
+            val compressed = runCatching {
+                val mime = getFileMimeType(uri)
+                if (mime != null && !mime.startsWith("image/")) null
+                else ImageCompressor.compress(context, uri, maxEdge)
+            }.getOrNull()
+            if (compressed == null) {
+                newUris += createChatFilesByContents(listOf(uri))
+                return@forEach
+            }
+            val sourceName = getFileNameFromUri(uri) ?: uri.lastPathSegment ?: "image"
+            val baseName = sourceName.substringBeforeLast('.', sourceName).ifBlank { "image" }
+            // 重新编码后后缀和类型必须一起换：原来是 .png，压成 JPEG 还叫 .png 会按错格式解析
+            val displayName = "$baseName.${compressed.extension}"
+            val file = dir.resolve(buildUuidFileName(displayName = displayName, mimeType = compressed.mimeType))
+            if (!file.exists()) {
+                file.createNewFile()
+            }
+            file.writeBytes(compressed.bytes)
+            trackManagedFile(
+                folder = FileFolders.UPLOAD,
+                file = file,
+                displayName = displayName,
+                mimeType = compressed.mimeType,
+            )
+            newUris += file.toUri()
+        }
+        newUris
+    }
+
     fun createChatFilesByByteArrays(
         byteArrays: List<ByteArray>,
         displayName: String = "image.png",

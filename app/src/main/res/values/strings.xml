@@ -722,6 +722,9 @@
   <string name="setting_display_page_show_user_avatar_title">Show User Avatar</string>
   <string name="setting_display_page_skip_crop_image_desc">Skip crop interface after importing images or taking photos</string>
   <string name="setting_display_page_skip_crop_image_title">Skip Image Editing</string>
+  <string name="setting_display_page_image_compress_title">Compress images before sending</string>
+  <string name="setting_display_page_image_compress_desc">Scale images down to the long-edge limit after picking; no cropping, and the original is not kept</string>
+  <string name="setting_display_page_image_compress_off">Off</string>
   <string name="setting_display_page_title">Display Settings</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">When enabled, TTS will only read content within quotation marks (including\" \", \' \', “”, ‘’, 「」, 『』)</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS Read Quoted Content Only</string>
@@ -1847,6 +1850,10 @@
   <string name="proactive_restricted_desc">Proactive messages will not fire. Tap to allow background activity in system settings</string>
   <string name="proactive_usage_title">Include app usage</string>
   <string name="proactive_usage_desc">Lets the model know what you have been using. Needs the usage access permission; silently skipped without it</string>
+  <string name="proactive_scheduled_title">Scheduled messages</string>
+  <string name="proactive_scheduled_desc">Let it arrange a moment to speak up on its own. The message lands in the most recently active window of this memory library</string>
+  <string name="proactive_scheduled_empty">Nothing scheduled</string>
+  <string name="proactive_scheduled_need_memory">Needs memory turned on first</string>
   <string name="proactive_weather_title">Include weather</string>
   <string name="proactive_weather_desc">Mentions the weather once in a while. The model knows the weather, not where you are</string>
   <string name="proactive_weather_place">Location</string>

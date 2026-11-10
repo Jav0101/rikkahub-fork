@@ -57,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -82,6 +83,7 @@ import me.rerere.ui.toast.ToastType
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ModelType
@@ -523,6 +525,7 @@ private fun TextInputRow(
         }
 
         var isFocused by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
         var isFullScreen by remember { mutableStateOf(false) }
         var completionList by remember { mutableStateOf<ChatCompletionList?>(null) }
         val receiveContentListener = remember(
@@ -534,11 +537,15 @@ private fun TextInputRow(
                         transferableContent.consume { item ->
                             val uri = item.uri
                             if (uri != null) {
-                                state.addImages(
-                                    filesManager.createChatFilesByContents(
-                                        listOf(uri)
+                                // 压缩放到后台：粘贴进来的图可能很大，主线程解码会卡输入框
+                                scope.launch {
+                                    state.addImages(
+                                        filesManager.createChatFilesWithImageCompression(
+                                            listOf(uri),
+                                            settings.displaySetting.imageCompressMaxEdge,
+                                        )
                                     )
-                                )
+                                }
                             }
                             uri != null
                         }

@@ -674,6 +674,9 @@
   <string name="setting_display_page_show_user_avatar_title">Benutzeravatar anzeigen</string>
   <string name="setting_display_page_skip_crop_image_desc">Überspringe die Zuschneideoberfläche nach dem Importieren oder Aufnehmen von Bildern</string>
   <string name="setting_display_page_skip_crop_image_title">Bildbearbeitung überspringen</string>
+  <string name="setting_display_page_image_compress_title">Bilder vor dem Senden komprimieren</string>
+  <string name="setting_display_page_image_compress_desc">Bilder werden nach der Auswahl proportional auf die lange Kante verkleinert; kein Zuschneiden, das Original wird nicht behalten</string>
+  <string name="setting_display_page_image_compress_off">Aus</string>
   <string name="setting_display_page_title">Anzeigeeinstellungen</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">Wenn aktiviert, liest TTS nur Inhalte in Anführungszeichen vor (einschließlich \" \", \' \', “”, ‘’, 「」, 『』)</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS liest nur zitierte Inhalte vor</string>
@@ -1805,6 +1808,10 @@
   <string name="proactive_restricted_desc">Proaktive Nachrichten werden nicht ausgelöst. Tippen, um in den Systemeinstellungen Hintergrundaktivität zu erlauben</string>
   <string name="proactive_usage_title">App-Nutzung mitschicken</string>
   <string name="proactive_usage_desc">Teilt dem Modell mit, was du zuletzt benutzt hast. Benötigt die Berechtigung für Nutzungszugriff, sonst wird sie übersprungen</string>
+  <string name="proactive_scheduled_title">Geplante Nachrichten</string>
+  <string name="proactive_scheduled_desc">Erlaubt es, sich einen Zeitpunkt zu setzen und dann von selbst zu sprechen. Die Nachricht landet im zuletzt aktiven Fenster dieser Gedächtnisbibliothek</string>
+  <string name="proactive_scheduled_empty">Nichts geplant</string>
+  <string name="proactive_scheduled_need_memory">Erfordert zuerst aktiviertes Gedächtnis</string>
   <string name="proactive_weather_title">Wetter mitschicken</string>
   <string name="proactive_weather_desc">Erwähnt ab und zu das Wetter. Das Modell kennt das Wetter, nicht deinen Ort</string>
   <string name="proactive_weather_place">Ort</string>

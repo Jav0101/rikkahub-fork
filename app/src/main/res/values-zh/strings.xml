@@ -715,6 +715,9 @@
   <string name="setting_display_page_show_user_avatar_title">显示用户头像</string>
   <string name="setting_display_page_skip_crop_image_desc">导入图片或拍照后跳过裁剪界面</string>
   <string name="setting_display_page_skip_crop_image_title">跳过图片编辑</string>
+  <string name="setting_display_page_image_compress_title">发送图片前压缩</string>
+  <string name="setting_display_page_image_compress_desc">选图后自动等比缩到长边上限，不裁剪；压缩后原图不会保留</string>
+  <string name="setting_display_page_image_compress_off">不压缩</string>
   <string name="setting_display_page_title">显示设置</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">启用后，TTS 仅朗读引号（包括\" \"、\' \'、“”、‘’、「」、『』）内的内容</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS仅朗读引用内容</string>
@@ -1850,6 +1853,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="proactive_restricted_desc">主动消息不会触发。点这里到系统设置里允许后台活动</string>
   <string name="proactive_usage_title">附带应用使用情况</string>
   <string name="proactive_usage_desc">让模型知道你最近在用什么。需要「使用情况访问」权限，没授权就自动跳过</string>
+  <string name="proactive_scheduled_title">定时纸条</string>
+  <string name="proactive_scheduled_desc">允许它在对话里约一个时刻，到点主动开口。纸条写在哪个助手下，就发到这个记忆库里最近活跃的那个窗口</string>
+  <string name="proactive_scheduled_empty">还没有安排</string>
+  <string name="proactive_scheduled_need_memory">需要先打开记忆</string>
   <string name="proactive_weather_title">附带天气</string>
   <string name="proactive_weather_desc">偶尔提一句天气。模型只知道天气，不知道你在哪</string>
   <string name="proactive_weather_place">地点</string>

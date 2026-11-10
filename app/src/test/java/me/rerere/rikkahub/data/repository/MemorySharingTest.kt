@@ -15,6 +15,7 @@ class MemorySharingTest {
         memory: Boolean = true,
         auto: Boolean = true,
         persona: Boolean = false,
+        scheduled: Boolean = false,
     ) = Assistant(
         id = Uuid.random(),
         name = name,
@@ -22,6 +23,7 @@ class MemorySharingTest {
         useGlobalMemory = global,
         autoConsolidateMemory = auto,
         consolidateWithPersona = persona,
+        enableScheduledMessage = scheduled,
     )
 
     private fun Settings.byName(name: String): Assistant =
@@ -104,6 +106,44 @@ class MemorySharingTest {
         assertTrue(unified.byName("b").autoConsolidateMemory)
         assertTrue(unified.byName("a").consolidateWithPersona)
         assertTrue(unified.byName("b").consolidateWithPersona)
+    }
+
+    @Test
+    fun `turning scheduled messages on for one assistant turns it on for the whole library`() {
+        val a = assistant("a", scheduled = false)
+        val b = assistant("b", scheduled = false)
+        val settings = Settings(assistants = listOf(a, b))
+
+        val updated = settings.withSharedMemoryPolicy(a.copy(enableScheduledMessage = true))
+
+        assertTrue(updated.byName("a").enableScheduledMessage)
+        // 纸条会投到库里任意一个助手名下，开关分裂就没法解释"谁开了算数"
+        assertTrue(updated.byName("b").enableScheduledMessage)
+    }
+
+    @Test
+    fun `scheduled switch does not drag the other two along`() {
+        val a = assistant("a", auto = true, persona = false, scheduled = false)
+        val b = assistant("b", auto = true, persona = false, scheduled = false)
+        val settings = Settings(assistants = listOf(a, b))
+
+        val updated = settings.withSharedMemoryPolicy(a.copy(enableScheduledMessage = true))
+
+        assertTrue(updated.byName("b").autoConsolidateMemory)
+        assertFalse(updated.byName("b").consolidateWithPersona)
+        assertTrue(updated.byName("b").enableScheduledMessage)
+    }
+
+    @Test
+    fun `legacy mixed state unifies scheduled messages with any-on-wins`() {
+        val a = assistant("a", scheduled = false)
+        val b = assistant("b", scheduled = true)
+        val settings = Settings(assistants = listOf(a, b))
+
+        val unified = settings.withUnifiedMemoryPolicy()
+
+        assertTrue(unified.byName("a").enableScheduledMessage)
+        assertTrue(unified.byName("b").enableScheduledMessage)
     }
 
     @Test

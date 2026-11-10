@@ -815,6 +815,9 @@
   <string name="setting_display_page_show_user_avatar_title">إظهار صورة المستخدم الرمزية</string>
   <string name="setting_display_page_skip_crop_image_desc">تخطي واجهة الاقتصاص بعد استيراد الصور أو التقاطها</string>
   <string name="setting_display_page_skip_crop_image_title">تخطي تعديل الصور</string>
+  <string name="setting_display_page_image_compress_title">ضغط الصور قبل الإرسال</string>
+  <string name="setting_display_page_image_compress_desc">يتم تصغير الصورة بعد الاختيار مع الحفاظ على النسبة حتى الحد الأقصى للضلع الطويل؛ دون قص، ولا يتم الاحتفاظ بالأصل</string>
+  <string name="setting_display_page_image_compress_off">إيقاف</string>
   <string name="setting_display_page_title">إعدادات العرض</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">عند التمكين، سيقرأ TTS المحتوى الواقع بين علامات الاقتباس فقط (بما في ذلك \" \", \' \', “”, ‘’, 「」, 『』)</string>
   <string name="setting_display_page_tts_only_read_quoted_title">قراءة TTS للمحتوى المقتبس فقط</string>
@@ -1802,6 +1805,10 @@
   <string name="proactive_restricted_desc">لن تُرسل الرسائل التلقائية. اضغط للسماح بالنشاط في الخلفية من إعدادات النظام</string>
   <string name="proactive_usage_title">إرفاق استخدام التطبيقات</string>
   <string name="proactive_usage_desc">يُخبر النموذج بما كنت تستخدمه مؤخرًا. يتطلب إذن الوصول إلى الاستخدام، ويُتخطى تلقائيًا بدونه</string>
+  <string name="proactive_scheduled_title">رسائل مجدولة</string>
+  <string name="proactive_scheduled_desc">يتيح لها تحديد وقت لتتحدث فيه من تلقاء نفسها. تصل الرسالة إلى آخر نافذة نشطة في مكتبة الذاكرة هذه</string>
+  <string name="proactive_scheduled_empty">لا يوجد شيء مجدول</string>
+  <string name="proactive_scheduled_need_memory">يجب تشغيل الذاكرة أولاً</string>
   <string name="proactive_weather_title">إضافة الطقس</string>
   <string name="proactive_weather_desc">يذكر الطقس أحيانًا. النموذج يعرف الطقس لا مكانك</string>
   <string name="proactive_weather_place">الموقع</string>

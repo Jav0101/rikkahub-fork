@@ -33,9 +33,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,23 +47,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.ScheduledMessage
+import me.rerere.rikkahub.data.ai.ScheduledMessageScheduler
+import me.rerere.rikkahub.data.ai.ScheduledMessageStore
 import me.rerere.rikkahub.data.ai.WEATHER_CITIES
 import me.rerere.rikkahub.data.ai.dndWindow
 import me.rerere.rikkahub.data.ai.parseWeatherPlace
 import me.rerere.rikkahub.data.ai.weatherPlaceLabel
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.CustomColors
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 
 @Composable
@@ -145,8 +158,89 @@ private fun ProactiveContent(
             WeatherCard(assistant = assistant, onUpdate = onUpdate)
             DndCard(assistant = assistant, onUpdate = onUpdate)
         }
+        // 放在随机主动消息的开关外面：定时纸条是独立能力，随机那条关着也能用
+        ScheduledMessageCard(assistant = assistant, onUpdate = onUpdate)
     }
 }
+
+/**
+ * 定时纸条的开关与待发清单。
+ *
+ * 清单按记忆库展示，不是按助手：纸条本来就会投到这个库里最近活跃的那个窗口，
+ * 只显示"本助手的"会让人以为没排上。
+ */
+@Composable
+private fun ScheduledMessageCard(assistant: Assistant, onUpdate: (Assistant) -> Unit) {
+    val store: ScheduledMessageStore = koinInject()
+    val scheduler: ScheduledMessageScheduler = koinInject()
+    val scope = rememberCoroutineScope()
+    var pending by remember(assistant.memoryId) { mutableStateOf<List<ScheduledMessage>>(emptyList()) }
+    var reload by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(assistant.memoryId, reload) {
+        pending = store.ofMemory(assistant.memoryId)
+    }
+
+    CardGroup {
+        switchItem(
+            checked = assistant.enableScheduledMessage,
+            onCheckedChange = { onUpdate(assistant.copy(enableScheduledMessage = it)) },
+            // 记忆关着时投递没有落脚点：宁可明说，也不要让人打开开关等半天没动静
+            enabled = assistant.enableMemory,
+            headlineContent = { Text(stringResource(R.string.proactive_scheduled_title)) },
+            supportingContent = {
+                Text(
+                    stringResource(
+                        if (assistant.enableMemory) {
+                            R.string.proactive_scheduled_desc
+                        } else {
+                            R.string.proactive_scheduled_need_memory
+                        }
+                    )
+                )
+            },
+        )
+    }
+
+    if (pending.isEmpty()) {
+        CardGroup {
+            item(headlineContent = { Text(stringResource(R.string.proactive_scheduled_empty)) })
+        }
+        return
+    }
+
+    CardGroup {
+        pending.forEach { message ->
+            item(
+                headlineContent = {
+                    Text(Instant.ofEpochMilli(message.dueAtMs).atZone(ZoneId.systemDefault()).format(SCHEDULED_STAMP))
+                },
+                supportingContent = {
+                    Text(
+                        text = message.note,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                trailingContent = {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                scheduler.cancel(message.id)
+                                store.remove(message.id)
+                                reload++
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
+            )
+        }
+    }
+}
+
+private val SCHEDULED_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
 
 @Composable
 private fun IntervalCard(assistant: Assistant, onUpdate: (Assistant) -> Unit) {

@@ -668,6 +668,9 @@
   <string name="setting_display_page_show_user_avatar_title">ユーザーアバターを表示</string>
   <string name="setting_display_page_skip_crop_image_desc">画像をインポートするか写真を撮影した後、クロップ画面をスキップ</string>
   <string name="setting_display_page_skip_crop_image_title">画像編集をスキップ</string>
+  <string name="setting_display_page_image_compress_title">送信前に画像を圧縮</string>
+  <string name="setting_display_page_image_compress_desc">選択後に長辺の上限まで比率を保って縮小します。切り抜きはせず、元画像は保持されません</string>
+  <string name="setting_display_page_image_compress_off">圧縮しない</string>
   <string name="setting_display_page_title">表示設定</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">有効にすると、TTSは引用符内のコンテンツのみを読み上げます</string>
   <string name="setting_display_page_tts_only_read_quoted_title">引用部分のみTTSで読み上げ</string>
@@ -1804,6 +1807,10 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="proactive_restricted_desc">自発メッセージは送信されません。タップしてシステム設定でバックグラウンド動作を許可してください</string>
   <string name="proactive_usage_title">アプリの使用状況を含める</string>
   <string name="proactive_usage_desc">最近何を使っているかをモデルに伝えます。「使用状況へのアクセス」権限が必要で、未許可なら自動的に省略されます</string>
+  <string name="proactive_scheduled_title">予約メッセージ</string>
+  <string name="proactive_scheduled_desc">指定した時刻に自分から話しかけられるようにします。メッセージはこのメモリライブラリで最近使われたウィンドウに届きます</string>
+  <string name="proactive_scheduled_empty">予約はありません</string>
+  <string name="proactive_scheduled_need_memory">先にメモリを有効にしてください</string>
   <string name="proactive_weather_title">天気を添える</string>
   <string name="proactive_weather_desc">ときどき天気に一言触れます。モデルは天気だけを知り、あなたがどこにいるかは知りません</string>
   <string name="proactive_weather_place">場所</string>

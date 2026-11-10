@@ -50,6 +50,20 @@ interface ConversationDAO {
     )
     suspend fun getRecentConversationsOfAssistant(assistantId: String, limit: Int): List<ConversationEntity>
 
+    /**
+     * 一批助手名下最近的对话，只按更新时间排。
+     *
+     * 和单助手那条不同，这里不看置顶：置顶的旧对话会永远压在新对话上面，
+     * 而定时纸条要投给"最近真的在用的那个窗口"。
+     */
+    @Query(
+        "SELECT * FROM conversationentity WHERE assistant_id IN (:assistantIds) ORDER BY update_at DESC LIMIT :limit"
+    )
+    suspend fun getRecentConversationsOfAssistants(
+        assistantIds: List<String>,
+        limit: Int,
+    ): List<ConversationEntity>
+
     @Query(
         "SELECT * FROM conversationentity WHERE title LIKE '%' || :searchText || '%' ORDER BY is_pinned DESC, update_at DESC"
     )

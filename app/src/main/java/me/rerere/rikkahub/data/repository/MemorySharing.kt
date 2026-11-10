@@ -15,24 +15,39 @@ import me.rerere.rikkahub.data.model.Assistant
  *
  * 旧数据里可能已经是一个开一个关。这里取「有一个开着就算开」：这两项本来就在按库生效，
  * 关掉一个并不会真的让整库停下来，取并集才不会把一个正在工作的行为悄悄关掉。
+ *
+ * 「定时纸条」同理，而且更强：纸条本身就会投到库里的任意一个助手名下，
+ * 开关要是各存一份，"谁开了算数"根本没法解释。
  */
 internal fun Settings.withUnifiedMemoryPolicy(): Settings {
     val policies = assistants.groupBy { it.memoryId }
         .filterValues { it.size > 1 }
         .mapValues { (_, group) ->
-            group.any { it.autoConsolidateMemory } to group.any { it.consolidateWithPersona }
+            MemoryPolicy(
+                autoConsolidate = group.any { it.autoConsolidateMemory },
+                withPersona = group.any { it.consolidateWithPersona },
+                scheduled = group.any { it.enableScheduledMessage },
+            )
         }
     if (policies.isEmpty()) return this
     return copy(
         assistants = assistants.map { assistant ->
             val policy = policies[assistant.memoryId] ?: return@map assistant
             assistant.copy(
-                autoConsolidateMemory = policy.first,
-                consolidateWithPersona = policy.second,
+                autoConsolidateMemory = policy.autoConsolidate,
+                consolidateWithPersona = policy.withPersona,
+                enableScheduledMessage = policy.scheduled,
             )
         }
     )
 }
+
+/** 整库共享的那几项 */
+private data class MemoryPolicy(
+    val autoConsolidate: Boolean,
+    val withPersona: Boolean,
+    val scheduled: Boolean,
+)
 
 /**
  * 用户改动某个助手的整理开关时，把改动同步给同一个记忆库里的其他助手。
@@ -60,6 +75,7 @@ internal fun Settings.withSharedMemoryPolicy(updated: Assistant): Settings {
                     it.copy(
                         autoConsolidateMemory = source.autoConsolidateMemory,
                         consolidateWithPersona = source.consolidateWithPersona,
+                        enableScheduledMessage = source.enableScheduledMessage,
                     )
                 } else {
                     it
@@ -70,7 +86,8 @@ internal fun Settings.withSharedMemoryPolicy(updated: Assistant): Settings {
 
     val autoChanged = old.autoConsolidateMemory != updated.autoConsolidateMemory
     val personaChanged = old.consolidateWithPersona != updated.consolidateWithPersona
-    if (!autoChanged && !personaChanged) return copy(assistants = replaced)
+    val scheduledChanged = old.enableScheduledMessage != updated.enableScheduledMessage
+    if (!autoChanged && !personaChanged && !scheduledChanged) return copy(assistants = replaced)
 
     return copy(
         assistants = replaced.map { assistant ->
@@ -87,6 +104,11 @@ internal fun Settings.withSharedMemoryPolicy(updated: Assistant): Settings {
                         updated.consolidateWithPersona
                     } else {
                         assistant.consolidateWithPersona
+                    },
+                    enableScheduledMessage = if (scheduledChanged) {
+                        updated.enableScheduledMessage
+                    } else {
+                        assistant.enableScheduledMessage
                     },
                 )
             }

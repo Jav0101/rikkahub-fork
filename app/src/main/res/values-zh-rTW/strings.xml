@@ -676,6 +676,9 @@
   <string name="setting_display_page_show_user_avatar_title">顯示用戶頭像</string>
   <string name="setting_display_page_skip_crop_image_desc">匯入圖片或拍照後跳過裁剪介面</string>
   <string name="setting_display_page_skip_crop_image_title">跳過圖片編輯</string>
+  <string name="setting_display_page_image_compress_title">傳送圖片前壓縮</string>
+  <string name="setting_display_page_image_compress_desc">選圖後自動等比縮到長邊上限，不裁切；壓縮後原圖不會保留</string>
+  <string name="setting_display_page_image_compress_off">不壓縮</string>
   <string name="setting_display_page_title">顯示設定</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">啟用後，TTS 只會朗讀引號內的內容</string>
   <string name="setting_display_page_tts_only_read_quoted_title">僅朗讀引用的 TTS 內容</string>
@@ -1827,6 +1830,10 @@
   <string name="proactive_restricted_desc">主動訊息不會觸發。點這裡到系統設定裡允許背景活動</string>
   <string name="proactive_usage_title">附帶應用程式使用情況</string>
   <string name="proactive_usage_desc">讓模型知道你最近在用什麼。需要「使用情況存取」權限，沒授權就自動跳過</string>
+  <string name="proactive_scheduled_title">定時紙條</string>
+  <string name="proactive_scheduled_desc">允許它在對話裡約一個時刻，到點主動開口。紙條寫在哪個助手底下，就發到這個記憶庫裡最近活躍的那個視窗</string>
+  <string name="proactive_scheduled_empty">還沒有安排</string>
+  <string name="proactive_scheduled_need_memory">需要先開啟記憶</string>
   <string name="proactive_weather_title">附帶天氣</string>
   <string name="proactive_weather_desc">偶爾提一句天氣。模型只知道天氣，不知道你在哪</string>
   <string name="proactive_weather_place">地點</string>

@@ -16,6 +16,10 @@ interface MessageNodeDAO {
     @Query("SELECT * FROM message_node WHERE conversation_id = :conversationId ORDER BY node_index ASC")
     suspend fun getNodesOfConversation(conversationId: String): List<MessageNodeEntity>
 
+    /** 只要最后一条节点：判断一个对话最近还有没有人在说话，不用把整段历史读出来 */
+    @Query("SELECT * FROM message_node WHERE conversation_id = :conversationId ORDER BY node_index DESC LIMIT 1")
+    suspend fun getLastNode(conversationId: String): MessageNodeEntity?
+
     @Query(
         "SELECT * FROM message_node WHERE conversation_id = :conversationId " +
             "ORDER BY node_index ASC LIMIT :limit OFFSET :offset"

@@ -28,6 +28,8 @@ import me.rerere.common.android.appTempFolder
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.OnnxEmbedder
 import me.rerere.rikkahub.data.ai.ProactiveMessageScheduler
+import me.rerere.rikkahub.data.ai.ScheduledMessageScheduler
+import me.rerere.rikkahub.data.ai.ScheduledMessageStore
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
@@ -142,6 +144,13 @@ class RikkaHubApp : Application() {
         // 已经排好的用 KEEP，不会把倒计时推后
         runCatching { get<ProactiveMessageScheduler>().start() }
             .onFailure { Log.e(TAG, "resumeProactiveMessages failed", it) }
+        // 定时纸条同样要对账：清单在文件里，系统任务可能已经没了。
+        // 太旧的顺手丢掉，否则重启一次就补发一句过期的问候
+        get<AppScope>().launch(Dispatchers.IO) {
+            runCatching {
+                get<ScheduledMessageScheduler>().reconcile(get<ScheduledMessageStore>())
+            }.onFailure { Log.e(TAG, "resume scheduled messages failed", it) }
+        }
     }
 
     /**

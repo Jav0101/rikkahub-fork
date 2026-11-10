@@ -53,6 +53,9 @@ import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.MemoryRecall
 import me.rerere.rikkahub.data.ai.PROACTIVE_USER_IDLE_MINUTES
 import me.rerere.rikkahub.data.ai.ProactiveWeatherProvider
+import me.rerere.rikkahub.data.ai.ScheduledMessage
+import me.rerere.rikkahub.data.ai.ScheduledMessageScheduler
+import me.rerere.rikkahub.data.ai.ScheduledMessageStore
 import me.rerere.rikkahub.data.ai.loadProactiveUsage
 import me.rerere.rikkahub.data.ai.minutesSinceLatestUserMessage
 import me.rerere.rikkahub.data.ai.parseWeatherPlace
@@ -64,6 +67,7 @@ import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveSnapshot
+import me.rerere.rikkahub.data.ai.prompts.buildScheduledMessageInstruction
 import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
 import me.rerere.rikkahub.data.ai.prompts.proactiveText
 import me.rerere.rikkahub.data.ai.prompts.trimForProactive
@@ -155,6 +159,8 @@ class ChatService(
     private val memoryRepository: MemoryRepository,
     private val proactiveWeather: ProactiveWeatherProvider,
     private val backgroundShellManager: BackgroundShellManager,
+    private val scheduledMessageStore: ScheduledMessageStore,
+    private val scheduledMessageScheduler: ScheduledMessageScheduler,
 ) {
     /** 一轮生成的结果 */
     private sealed interface TurnResult {
@@ -1232,6 +1238,157 @@ class ChatService(
         }
     }
 
+    /**
+     * 定时纸条到点：和主动消息走同一条投递管线，只是"为什么现在开口"由纸条本身回答。
+     *
+     * 三点和随机触发不同：
+     * - **不看免打扰**：时间是人（模型代人）明确约好的，说好的点就该响；
+     * - **投递窗口跨助手**：纸条属于记忆库，发到库里最近还活跃的那个对话；
+     * - **撞车不丢弃**：随机消息错过还有下个周期，纸条没有，所以往后挪几分钟重试。
+     */
+    suspend fun deliverScheduledMessage(id: String): Boolean {
+        val message = scheduledMessageStore.find(id) ?: return false
+        val settings = settingsStore.awaitLoaded()
+        val owner = settings.assistants.firstOrNull { it.id.toString() == message.assistantId }
+        // 约它的助手被删了，或者这个功能被关掉了：纸条失去意义
+        if (owner == null || !owner.enableScheduledMessage) {
+            discardScheduledMessage(message)
+            return false
+        }
+
+        val siblings = settings.assistants.filter { it.enableMemory && it.memoryId == message.memoryId }
+        val target = conversationRepo.findActiveConversation(siblings.map { it.id })
+        if (target == null) {
+            discardScheduledMessage(message)
+            return false
+        }
+        // 用目标窗口自己的助手生成：消息落在它的对话里，头像、模型、语气都得对得上
+        val speaker = settings.assistants.firstOrNull { it.id == target.assistantId }
+        if (speaker == null) {
+            discardScheduledMessage(message)
+            return false
+        }
+
+        return try {
+            withLoadedSession(target.id, createIfMissing = false) { session ->
+                ensureInitialized(session)
+                val conversation = session.state.value
+                if (conversation.messageNodes.isEmpty()) {
+                    // 空对话永远等不到能说话的那一刻，留着只会在每次启动时重排一遍
+                    scheduledMessageStore.remove(message.id)
+                    return@withLoadedSession false
+                }
+
+                val blocked = session.isGenerating ||
+                    conversation.isAwaitingToolApproval ||
+                    session.inbox.state.value.messages.isNotEmpty()
+                if (blocked) {
+                    postponeScheduledMessage(message)
+                    return@withLoadedSession false
+                }
+
+                // 和正常对话同一个 turn，前缀才对得上
+                val turn = requestFactory.createContext(settings, conversation)
+                val contextMessages = if (turn.providerSetting.cacheHitDiscount) {
+                    conversation.currentMessages
+                } else {
+                    conversation.currentMessages.trimForProactive()
+                }
+                val timeZone = TimeZone.currentSystemDefault()
+                val now = Clock.System.now()
+                val lastUser = conversation.messageNodes
+                    .lastOrNull { it.currentMessage.role == MessageRole.USER }?.currentMessage
+                val lastSpeaker = conversation.messageNodes
+                    .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }?.currentMessage
+                val instruction = buildScheduledMessageInstruction(
+                    now = ZonedDateTime.now(),
+                    note = message.note,
+                    context = message.context,
+                    minutesSinceUserMessage = lastUser
+                        ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
+                    minutesSinceAssistantMessage = lastSpeaker
+                        ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
+                )
+
+                val startedAt = TimeSource.Monotonic.markNow()
+                val result = requestFactory.generateProactiveMessage(
+                    turn = turn,
+                    messages = contextMessages,
+                    instruction = instruction,
+                )
+                val elapsed = startedAt.elapsedNow()
+                val spoken = result.message.proactiveReplyOrNull()
+                if (spoken == null) {
+                    // 读了纸条、决定不提：这条消息的使命已经结束，正常消化掉
+                    scheduledMessageStore.remove(message.id)
+                    return@withLoadedSession false
+                }
+                val text = spoken.proactiveText()
+                val proactiveMessage = spoken.copy(
+                    isProactive = true,
+                    modelId = spoken.modelId ?: turn.model.id,
+                    usage = result.usage,
+                    lastUsage = result.usage,
+                    generationTimeMs = elapsed.inWholeMilliseconds,
+                    stepCount = 1,
+                    finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
+                )
+
+                val lastNodeId = conversation.messageNodes.lastOrNull()?.id
+                val updated = session.tryUpdate { latest ->
+                    if (latest.messageNodes.lastOrNull()?.id != lastNodeId || session.isGenerating) {
+                        null
+                    } else {
+                        latest.copy(
+                            messageNodes = latest.messageNodes + proactiveMessage.toMessageNode(),
+                            updateAt = java.time.Instant.now(),
+                        )
+                    }
+                }
+                if (updated == null) {
+                    postponeScheduledMessage(message)
+                    return@withLoadedSession false
+                }
+                session.flush()
+                scheduledMessageStore.remove(message.id)
+
+                notifyProactiveMessage(
+                    conversationId = updated.id,
+                    title = speaker.name.ifBlank {
+                        context.getString(R.string.assistant_page_default_assistant)
+                    },
+                    text = text,
+                    // 纸条一律弹通知：系统可能把它压到解锁才执行，那时应用可能就在前台，
+                    // 而消息落在另一个对话里，不提示等于没发
+                    always = true,
+                )
+                true
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "deliver scheduled message failed", e)
+            postponeScheduledMessage(message)
+            false
+        }
+    }
+
+    /** 撞车往后挪；次数用尽就丢弃并留一条日志 */
+    private suspend fun postponeScheduledMessage(message: ScheduledMessage) {
+        val next = scheduledMessageScheduler.postpone(message)
+        if (next == null) {
+            Log.w(TAG, "scheduled message ${message.id} dropped after ${message.attempts} attempts")
+            scheduledMessageStore.remove(message.id)
+        } else {
+            scheduledMessageStore.upsert(next)
+        }
+    }
+
+    private suspend fun discardScheduledMessage(message: ScheduledMessage) {
+        scheduledMessageScheduler.cancel(message.id)
+        scheduledMessageStore.remove(message.id)
+    }
+
     /** 目标对话：这个助手下最后一条非主动消息最新的那个。三天没说过话的不发 */
     private suspend fun findProactiveTarget(assistantId: Uuid): Uuid? {
         val now = Clock.System.now()
@@ -1254,9 +1411,19 @@ class ChatService(
         }?.id
     }
 
-    /** 只在应用不在前台时弹通知：正盯着这个对话的话，消息本身已经出现在界面上了 */
-    private fun notifyProactiveMessage(conversationId: Uuid, title: String, text: String) {
-        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+    /**
+     * 只在应用不在前台时弹通知：正盯着这个对话的话，消息本身已经出现在界面上了。
+     *
+     * [always] 给定时纸条用：它可能落在另一个助手的对话里，即使应用在前台，
+     * 用户的当前屏幕上也不一定有这条消息。
+     */
+    private fun notifyProactiveMessage(
+        conversationId: Uuid,
+        title: String,
+        text: String,
+        always: Boolean = false,
+    ) {
+        if (!always && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val pendingIntent = PendingIntent.getActivity(
             context,
             conversationId.hashCode(),

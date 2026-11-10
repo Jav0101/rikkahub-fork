@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -164,6 +167,32 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                         supportingContent = { Text(stringResource(R.string.setting_display_page_skip_crop_image_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_display_page_skip_crop_image_title)) },
                     )
+                    // 图片在导入时压一次，消息里发的就是压缩后的那份；原图不保留
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_image_compress_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_image_compress_desc)) },
+                    ) {
+                        val options = listOf(0, 1024, 600)
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            options.forEachIndexed { index, edge ->
+                                SegmentedButton(
+                                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                                    onClick = {
+                                        updateDisplaySetting(displaySetting.copy(imageCompressMaxEdge = edge))
+                                    },
+                                    selected = displaySetting.imageCompressMaxEdge == edge,
+                                ) {
+                                    Text(
+                                        if (edge == 0) {
+                                            stringResource(R.string.setting_display_page_image_compress_off)
+                                        } else {
+                                            edge.toString()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     switchItem(
                         checked = displaySetting.pasteLongTextAsFile,
                         onCheckedChange = { updateDisplaySetting(displaySetting.copy(pasteLongTextAsFile = it)) },

@@ -171,7 +171,10 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     // 初始化输入状态（处理传入的 files 和 text 参数）
     LaunchedEffect(files, text) {
         if (files.isNotEmpty()) {
-            val localFiles = filesManager.createChatFilesByContents(files)
+            val localFiles = filesManager.createChatFilesWithImageCompression(
+                files,
+                setting.displaySetting.imageCompressMaxEdge,
+            )
             val contentTypes = files.mapNotNull { file ->
                 filesManager.getFileMimeType(file)
             }

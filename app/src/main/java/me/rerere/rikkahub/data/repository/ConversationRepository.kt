@@ -28,6 +28,12 @@ import me.rerere.rikkahub.utils.JsonInstant
 import java.time.Instant
 import kotlin.uuid.Uuid
 
+/** 一个可以投递的窗口：哪个对话、属于哪个助手 */
+data class ActiveConversation(
+    val id: Uuid,
+    val assistantId: Uuid,
+)
+
 class ConversationRepository(
     private val conversationDAO: ConversationDAO,
     private val messageNodeDAO: MessageNodeDAO,
@@ -52,6 +58,40 @@ class ConversationRepository(
             val nodes = loadMessageNodes(entity.id)
             conversationEntityToConversation(entity, nodes)
         }
+    }
+
+    /**
+     * 同一记忆库里"最近真的在用"的那个窗口，供定时纸条投递。
+     *
+     * 按更新时间取候选，但跳过最后一条只是它自己主动说的那些对话——那种对话看着新，
+     * 其实用户已经没在看了，纸条会一直投到一个没人读的地方。
+     *
+     * 全都不是用户刚说过话时，退回到最近更新的那一个：总比不发好。
+     */
+    suspend fun findActiveConversation(
+        assistantIds: List<Uuid>,
+        limit: Int = 10,
+    ): ActiveConversation? {
+        if (assistantIds.isEmpty()) return null
+        val entities = conversationDAO.getRecentConversationsOfAssistants(
+            assistantIds = assistantIds.map { it.toString() },
+            limit = limit,
+        )
+        var fallback: ActiveConversation? = null
+        for (entity in entities) {
+            val candidate = ActiveConversation(
+                id = Uuid.parse(entity.id),
+                assistantId = Uuid.parse(entity.assistantId),
+            )
+            if (fallback == null) fallback = candidate
+            val node = messageNodeDAO.getLastNode(entity.id) ?: continue
+            val messages = runCatching {
+                JsonInstant.decodeFromString<List<UIMessage>>(node.messages)
+            }.getOrNull() ?: continue
+            val current = messages.getOrNull(node.selectIndex) ?: messages.lastOrNull() ?: continue
+            if (!current.isProactive) return candidate
+        }
+        return fallback
     }
 
     fun getConversationsOfAssistant(assistantId: Uuid): Flow<List<Conversation>> {
