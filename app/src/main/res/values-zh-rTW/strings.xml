@@ -1574,6 +1574,8 @@
   <string name="assistant_page_memory_dream_retry">重試</string>
   <string name="assistant_page_memory_dream_pending">待整理的壓縮塊：%d 塊</string>
   <string name="assistant_page_memory_dream_scope"> · %1$d 輪 / %2$d 批</string>
+  <string name="assistant_page_memory_recall_window">召回視窗：%1$d 條</string>
+  <string name="assistant_page_memory_recall_window_desc">最近 %1$d 天內的條目 · 上限 %2$d 條</string>
   <string name="assistant_page_memory_dream_hint">壓縮後的對話會在背景整理成記憶</string>
   <string name="assistant_page_memory_injection_title">注入上下文</string>
   <string name="assistant_page_memory_injection">%1$s · %2$s · 約 %3$d token</string>

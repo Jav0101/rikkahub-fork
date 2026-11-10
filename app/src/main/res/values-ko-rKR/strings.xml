@@ -1562,6 +1562,8 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="assistant_page_memory_dream_retry">다시 시도</string>
   <string name="assistant_page_memory_dream_pending">대기 중인 새 턴: %d</string>
   <string name="assistant_page_memory_dream_scope"> · %1$d턴 / %2$d배치</string>
+  <string name="assistant_page_memory_recall_window">회상 창: %1$d개</string>
+  <string name="assistant_page_memory_recall_window_desc">최근 %1$d일 항목 · 최대 %2$d개</string>
   <string name="assistant_page_memory_dream_hint">채팅이 잠시 멈추면 기억으로 바꿔줍니다</string>
   <string name="assistant_page_memory_dream_failed">꿈꾸기 실패: %s</string>
   <string name="assistant_page_memory_dream_no_changes">새로 기억할 내용이 없습니다</string>

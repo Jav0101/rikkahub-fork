@@ -195,6 +195,34 @@ object MemoryRecall {
     }
 
     /**
+     * 召回窗口的现状：窗口内还剩几条，以及窗口的两个边界。
+     *
+     * 界面上要能回答「现在一共有多少条能被检索到」，而不是「文件里有多少行」——
+     * 两者在正常整理后是同一个数，但手动改过文件、或者裁剪还没跑时就会差开。
+     */
+    data class RecallWindow(
+        val count: Int,
+        val keepDays: Long,
+        val maxEntries: Int,
+    )
+
+    /**
+     * 当前窗口内还有几条。
+     *
+     * 和 [trim] 用同一套规则：先丢掉 [RECALL_KEEP_DAYS] 天前的，同一天相似的只留一条，
+     * 超过 [RECALL_MAX_ENTRIES] 条再挤掉最旧的。文件每次整理后本来就会裁一遍，
+     * 这里重算一次是为了让界面显示的数字和「真正能被检索到」的完全一致。
+     */
+    fun window(content: String, today: LocalDate = LocalDate.now()): RecallWindow {
+        val trimmed = trim(content, today) ?: content
+        return RecallWindow(
+            count = trimmed.lineSequence().count { parseLine(it) != null },
+            keepDays = RECALL_KEEP_DAYS,
+            maxEntries = RECALL_MAX_ENTRIES,
+        )
+    }
+
+    /**
      * 行首的列表符号，以及模型可能自己写上的日期。日期认这几种写法（带不带括号都行）：
      * `2026-10-22`、`2026/10/22`、`2026.10.22`、`2026年10月22日`，后面跟冒号也一起吃掉。
      *

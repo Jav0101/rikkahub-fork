@@ -1557,6 +1557,8 @@
   <string name="assistant_page_memory_dream_retry">Повторить</string>
   <string name="assistant_page_memory_dream_pending">Новых ходов в ожидании: %d</string>
   <string name="assistant_page_memory_dream_scope"> · %1$d ходов / %2$d пакетов</string>
+  <string name="assistant_page_memory_recall_window">Окно воспоминаний: %1$d записей</string>
+  <string name="assistant_page_memory_recall_window_desc">Записи за последние %1$d дн. · до %2$d</string>
   <string name="assistant_page_memory_dream_hint">Превращает ваши чаты в воспоминания после паузы</string>
   <string name="assistant_page_memory_dream_failed">Сбой сновидения: %s</string>
   <string name="assistant_page_memory_dream_no_changes">Нет ничего нового для запоминания</string>

@@ -429,4 +429,32 @@ class MemoryRecallTest {
 
         assertNull(MemoryRecall.stamp("她今天不太想说话", today, existing, block = "2026-10-20-160000"))
     }
+
+    @Test
+    fun `窗口条数只算窗口内的条目`() {
+        val content = """
+            - (2026-10-20) 今天去了医院
+            - (2026-10-19) 昨天在改简历
+            - (2026-09-28) 上个月聊过搬家
+            - 这行不是条目
+        """.trimIndent()
+
+        val window = MemoryRecall.window(content, today)
+
+        assertEquals(2, window.count)
+        assertEquals(21L, window.keepDays)
+        assertEquals(280, window.maxEntries)
+    }
+
+    @Test
+    fun `窗口条数不超过条数上限`() {
+        val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+        val random = java.util.Random(42)
+        val content = (0 until 300).joinToString("\n") {
+            val text = (0 until 12).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
+            "- (2026-10-20) $text"
+        }
+
+        assertEquals(280, MemoryRecall.window(content, today).count)
+    }
 }

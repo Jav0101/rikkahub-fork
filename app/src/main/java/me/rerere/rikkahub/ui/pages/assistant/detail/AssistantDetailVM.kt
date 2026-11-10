@@ -28,6 +28,7 @@ import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.Tag
 import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.repository.withSharedMemoryPolicy
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import kotlin.uuid.Uuid
 
@@ -174,15 +175,9 @@ class AssistantDetailVM(
         viewModelScope.launch {
             var replaced: Assistant? = null
             settingsStore.update { settings ->
-                settings.copy(
-                    assistants = settings.assistants.map {
-                        if (it.id == assistant.id) {
-                            replaced = it
-                            assistant
-                        } else {
-                            it
-                        }
-                    })
+                replaced = settings.assistants.firstOrNull { it.id == assistant.id }
+                // 全局记忆下，整理开关是整库共用的：改一个，库里其他助手跟着改
+                settings.withSharedMemoryPolicy(assistant)
             }
             replaced?.let { old ->
                 checkAvatarDelete(old = old, new = assistant) // 删除旧头像

@@ -1560,6 +1560,8 @@
   <string name="assistant_page_memory_dream_retry">إعادة المحاولة</string>
   <string name="assistant_page_memory_dream_pending">أدوار جديدة في الانتظار: %d</string>
   <string name="assistant_page_memory_dream_scope"> · %1$d دورة / %2$d دفعة</string>
+  <string name="assistant_page_memory_recall_window">نافذة الاستدعاء: %1$d عنصر</string>
+  <string name="assistant_page_memory_recall_window_desc">عناصر آخر %1$d يومًا · بحد أقصى %2$d</string>
   <string name="assistant_page_memory_dream_hint">يحوّل محادثاتك إلى ذكريات بمجرد توقفها</string>
   <string name="assistant_page_memory_dream_failed">فشل الحلم: %s</string>
   <string name="assistant_page_memory_dream_no_changes">لا يوجد جديد للتذكر</string>

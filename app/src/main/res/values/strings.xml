@@ -1570,6 +1570,8 @@
   <string name="assistant_page_memory_dream_retry">Retry</string>
   <string name="assistant_page_memory_dream_pending">Compressed blocks waiting: %d</string>
   <string name="assistant_page_memory_dream_scope"> · %1$d turns / %2$d batches</string>
+  <string name="assistant_page_memory_recall_window">Recall window: %1$d entries</string>
+  <string name="assistant_page_memory_recall_window_desc">Entries from the last %1$d days · up to %2$d</string>
   <string name="assistant_page_memory_dream_hint">Turns compressed blocks into memories in the background</string>
   <string name="assistant_page_memory_injection_title">Prompt context</string>
   <string name="assistant_page_memory_injection">%1$s · %2$s · ~%3$d tokens</string>

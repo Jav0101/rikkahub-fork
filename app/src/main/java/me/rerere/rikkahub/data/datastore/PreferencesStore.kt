@@ -40,6 +40,7 @@ import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV3Migration
 import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV4Migration
 import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV5Migration
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.repository.withUnifiedMemoryPolicy
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
@@ -231,7 +232,8 @@ class SettingsStore internal constructor(
         // 整份设置的 JSON 解码很重，不能放在主线程
         scope.launch(Dispatchers.Default) {
             state.value = try {
-                preferencesFlow.first().toSettings().normalized()
+                // 全局记忆下整理开关是整库共用的；旧数据里可能一个开一个关，读盘时对齐一次
+                preferencesFlow.first().toSettings().withUnifiedMemoryPolicy().normalized()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

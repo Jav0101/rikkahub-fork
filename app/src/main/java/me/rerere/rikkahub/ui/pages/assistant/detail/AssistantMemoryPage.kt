@@ -54,6 +54,8 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryConsolidationStatus
+import me.rerere.rikkahub.data.ai.MemoryRecall
+import me.rerere.rikkahub.data.ai.RECALL_PATH
 import me.rerere.rikkahub.data.ai.blocksToInject
 import me.rerere.rikkahub.data.ai.estimateTokens
 import me.rerere.rikkahub.data.ai.OnnxEmbedder
@@ -384,6 +386,10 @@ private fun MemoryFilesTab(
     val injectedPaths = remember(memories) {
         memories.mapNotNull { MemoryBlock.parse(it) }.blocksToInject().map { it.block.path }.toSet()
     }
+    // recall 卡片上直接报窗口条数：不用进详情页，列表里就能看到现在有多少条能被检索到
+    val recallWindow = remember(memories) {
+        MemoryRecall.window(memories.firstOrNull { it.path == RECALL_PATH }?.content.orEmpty())
+    }
     var showAllDiary by rememberSaveable { mutableStateOf(false) }
 
     // 空列表不滚动，占位才能在剩余空间里居中
@@ -512,6 +518,26 @@ private fun MemoryFilesTab(
                                         text = memory.description,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                // recall 是唯一一张「条数会滚动」的卡片：不进详情页也要能看到窗口现状
+                                if (memory.path == RECALL_PATH) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.assistant_page_memory_recall_window,
+                                            recallWindow.count,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.assistant_page_memory_recall_window_desc,
+                                            recallWindow.keepDays,
+                                            recallWindow.maxEntries,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.outline,
                                     )
                                 }
                                 Text(

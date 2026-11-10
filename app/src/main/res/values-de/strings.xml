@@ -1494,6 +1494,8 @@
   <string name="assistant_page_memory_dream_retry">Wiederholen</string>
   <string name="assistant_page_memory_dream_pending">Neue Turns warten: %d</string>
   <string name="assistant_page_memory_dream_scope"> · %1$d Runden / %2$d Stapel</string>
+  <string name="assistant_page_memory_recall_window">Erinnerungsfenster: %1$d Einträge</string>
+  <string name="assistant_page_memory_recall_window_desc">Einträge der letzten %1$d Tage · max. %2$d</string>
   <string name="assistant_page_memory_dream_hint">Verwandelt deine Chats in Erinnerungen, sobald sie pausieren</string>
   <string name="assistant_page_memory_dream_failed">Träumen fehlgeschlagen: %s</string>
   <string name="assistant_page_memory_dream_no_changes">Nichts Neues zu erinnern</string>
