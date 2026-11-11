@@ -60,12 +60,12 @@ private fun scheduleTool(
     name = "schedule_message",
     description = """
         Arrange to speak up at a specific moment later, without being prompted.
-        Use it when the user asks to be reminded or greeted at a certain time, or when
+        Useful when the user asks to be reminded or greeted at a certain time, or when
         something you are waiting for will only be knowable later (a result, a deadline).
         Pick `day` + `time` in local clock, or `in_minutes` for a relative offset.
-        Never compute dates yourself: choose today/tomorrow/the day after, and the app
-        resolves the actual date. Check `list_scheduled_messages` first so the same thing
-        is not scheduled twice.
+        You never compute dates yourself: choose today/tomorrow/the day after, and the app
+        resolves the actual date. Calling `list_scheduled_messages` first helps avoid
+        scheduling the same thing twice.
     """.trimIndent(),
     parameters = {
         InputSchema.Obj(
@@ -102,15 +102,15 @@ private fun scheduleTool(
     systemPrompt = { _, _ ->
         """
         <scheduled_message>
-        你可以给自己定一个时刻，到点在对话里主动开口，不用等人来问。
+        你可以给自己定一个时刻，到点再开口，不用等人来问。
 
-        - schedule_message：安排一条。时间只选「哪天」加「几点」，或者说多少分钟后；日期由程序换算，不要自己推。
-        - list_scheduled_messages：安排之前先看一眼已经排了什么，同一件事别排两次。
-        - cancel_scheduled_message：对方改主意，或者你发现排错了，撤掉它。
+        适合排一条的时候比想象中多：对方说「明早叫我」「过一会儿提醒我」，或者你们聊到一件还没有结果的事、一个说好的时间点。这种时候与其口头答应，不如真的排上——排了才算数。
 
-        纸条是写给未来的自己的：到点你看不到这段对话，手上只有纸条本身。所以 note 要写清楚那时候该说什么、用什么口气，context 要写清楚当时发生了什么、为什么挑这个时刻。一两句话说清就行，别写成日记。
+        - schedule_message：安排一条。时间选「哪天」加「几点」，或者填多少分钟后就行；具体日期由程序换算，不用你自己推。
+        - list_scheduled_messages：排之前可以先看一眼已经排了什么，免得同一件事排两次。
+        - cancel_scheduled_message：对方改主意，或者你发现排错了，撤掉就好。
 
-        只在对方明确要求，或者确实有一个具体时刻值得回访时才排；不要为了显得贴心而排一堆。
+        纸条是写给未来的自己的：到点你看不到这段对话，手上只有纸条本身。所以 note 要写清楚那时候想说什么、用什么口气，context 要写清楚当时发生了什么、为什么挑这个时刻。一两句话说清就够，不用写成日记。
         </scheduled_message>
         """.trimIndent()
     },

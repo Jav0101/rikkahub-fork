@@ -11,6 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.db.AppDatabase
@@ -33,6 +36,24 @@ data class ActiveConversation(
     val id: Uuid,
     val assistantId: Uuid,
 )
+
+/** 找窗口时每个对话最多往回看几条节点：一轮两条，主动消息再占一条 */
+private const val LAST_USER_SCAN_NODES = 4
+
+/**
+ * 按「最后一条用户消息」挑窗口。
+ *
+ * 传进来的候选按更新时间排好（最新的在前面），全部没说过话时就用第一个——
+ * 那时候只能退回到"哪个最近动过"，否则纸条就发不出去了。
+ */
+internal fun pickMostRecentlyActive(
+    candidates: List<Pair<ActiveConversation, Long?>>,
+): ActiveConversation? {
+    val latest = candidates
+        .mapNotNull { (conversation, at) -> at?.let { conversation to it } }
+        .maxByOrNull { it.second }
+    return latest?.first ?: candidates.firstOrNull()?.first
+}
 
 class ConversationRepository(
     private val conversationDAO: ConversationDAO,
@@ -63,10 +84,12 @@ class ConversationRepository(
     /**
      * 同一记忆库里"最近真的在用"的那个窗口，供定时纸条投递。
      *
-     * 按更新时间取候选，但跳过最后一条只是它自己主动说的那些对话——那种对话看着新，
-     * 其实用户已经没在看了，纸条会一直投到一个没人读的地方。
+     * 判据是**你最后说话的时间**，不是对话的更新时间：主动消息自己也会把更新时间顶上去，
+     * 按更新时间排会让刚收到消息的那个对话变成"最新"，而按下"最后一条是不是它自己说的"来筛，
+     * 又会在刚发完一条之后把这个窗口判成没人看——投一次换一个地方，来回跳。
      *
-     * 全都不是用户刚说过话时，退回到最近更新的那一个：总比不发好。
+     * 所以只看用户消息。一个都没说过话（全都是主动消息）时，退回到最近更新的那一个，
+     * 总比不发好。
      */
     suspend fun findActiveConversation(
         assistantIds: List<Uuid>,
@@ -77,21 +100,35 @@ class ConversationRepository(
             assistantIds = assistantIds.map { it.toString() },
             limit = limit,
         )
-        var fallback: ActiveConversation? = null
-        for (entity in entities) {
-            val candidate = ActiveConversation(
+        if (entities.isEmpty()) return null
+        val candidates = entities.map { entity ->
+            ActiveConversation(
                 id = Uuid.parse(entity.id),
                 assistantId = Uuid.parse(entity.assistantId),
-            )
-            if (fallback == null) fallback = candidate
-            val node = messageNodeDAO.getLastNode(entity.id) ?: continue
+            ) to lastUserMessageAt(entity.id)
+        }
+        return pickMostRecentlyActive(candidates)
+    }
+
+    /**
+     * 一个对话里最后一条用户消息的时刻；找不到返回 null。
+     *
+     * 倒着只看几条节点就够：一轮是"用户一条 + 助手一条"，而主动消息会自己占一条，
+     * 所以用户那条通常就在最近两三条之内，不用把整段历史读出来。
+     */
+    private suspend fun lastUserMessageAt(conversationId: String): Long? {
+        val nodes = messageNodeDAO.getLastNodes(conversationId, LAST_USER_SCAN_NODES)
+        for (node in nodes) {
             val messages = runCatching {
                 JsonInstant.decodeFromString<List<UIMessage>>(node.messages)
             }.getOrNull() ?: continue
             val current = messages.getOrNull(node.selectIndex) ?: messages.lastOrNull() ?: continue
-            if (!current.isProactive) return candidate
+            if (current.role == MessageRole.USER) {
+                // createdAt 是本地时间，换算成毫秒再比大小
+                return current.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+            }
         }
-        return fallback
+        return null
     }
 
     fun getConversationsOfAssistant(assistantId: Uuid): Flow<List<Conversation>> {
