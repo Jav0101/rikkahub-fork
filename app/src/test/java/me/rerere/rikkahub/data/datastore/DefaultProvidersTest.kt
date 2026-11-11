@@ -17,7 +17,8 @@ class DefaultProvidersTest {
 
         val provider = vercelProviders.single()
         assertEquals("https://ai-gateway.vercel.sh/v1", provider.baseUrl)
-        assertFalse(provider.enabled)
+        // 3.2.0 起默认提供商一律默认开启；这条断言原来写的是 false，上游改配置时漏改了测试
+        assertTrue(provider.enabled)
         assertTrue(provider.builtIn)
         assertTrue(provider.quotaQuery.enabled)
         assertEquals("{{baseUrl}}/credits", provider.quotaQuery.url)

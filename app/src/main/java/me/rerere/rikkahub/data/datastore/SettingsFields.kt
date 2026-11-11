@@ -115,6 +115,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(OCR_PROMPT, Settings::ocrPrompt) { copy(ocrPrompt = it) },
         plain(COMPRESS_PROMPT, Settings::compressPrompt) { copy(compressPrompt = it) },
 
+        // 自动压缩
+        plain(ENABLE_AUTO_COMPRESS, Settings::enableAutoCompress) { copy(enableAutoCompress = it) },
+        plain(AUTO_COMPRESS_THRESHOLD, Settings::autoCompressThreshold) { copy(autoCompressThreshold = it) },
+
         // 提供商
         json(PROVIDERS, Settings::providers) { copy(providers = it) },
 
