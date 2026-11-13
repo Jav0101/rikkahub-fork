@@ -7,22 +7,25 @@ plugins {
 val webUiDir = rootProject.layout.projectDirectory.dir("web-ui")
 val webStaticResourcesDir = layout.projectDirectory.dir("src/main/resources/static")
 
-val buildWebUi = tasks.register<Exec>("buildWebUi") {
+// 打包和拷贝拆成两步，两步都直接调 node，Windows 上不再经过 cmd。
+//
+// 原因：某些环境下 cmd 启动外部程序的请求会被拒绝（退出码 5「拒绝访问」），
+// 而 gradle 直接启动 node 是通的。所以只要能不经过 cmd 就不经过它。
+// 顺带也不再依赖任何写死盘符的本地脚本。
+val bundleWebUi = tasks.register<Exec>("bundleWebUi") {
     group = "build"
-    description = "Build web-ui and copy its static output into the web module resources."
+    description = "Bundle web-ui into web-ui/build/client."
 
     workingDir = webUiDir.asFile
     when {
-        Os.isFamily(Os.FAMILY_MAC) -> commandLine("zsh", "-ic", "pnpm run build")
-        Os.isFamily(Os.FAMILY_WINDOWS) -> commandLine("cmd", "/c", "build-local.cmd")
-        else -> commandLine("pnpm", "run", "build")
+        Os.isFamily(Os.FAMILY_MAC) -> commandLine("zsh", "-ic", "pnpm exec react-router build")
+        else -> commandLine("node", "node_modules/@react-router/dev/bin.js", "build")
     }
 
     inputs.files(
         webUiDir.file("package.json"),
         webUiDir.file("pnpm-lock.yaml"),
         webUiDir.file("components.json"),
-        webUiDir.file("copy.ts"),
         webUiDir.file("react-router.config.ts"),
         webUiDir.file("tsconfig.json"),
         webUiDir.file("vite.config.ts"),
@@ -30,6 +33,22 @@ val buildWebUi = tasks.register<Exec>("buildWebUi") {
     )
     inputs.dir(webUiDir.dir("app"))
     inputs.dir(webUiDir.dir("public"))
+    outputs.dir(webUiDir.dir("build/client"))
+}
+
+val buildWebUi = tasks.register<Exec>("buildWebUi") {
+    group = "build"
+    description = "Copy bundled web-ui output into the web module resources."
+
+    dependsOn(bundleWebUi)
+    workingDir = webUiDir.asFile
+    when {
+        Os.isFamily(Os.FAMILY_MAC) -> commandLine("zsh", "-ic", "pnpm exec tsx copy.ts")
+        else -> commandLine("node", "node_modules/tsx/dist/cli.mjs", "copy.ts")
+    }
+
+    inputs.dir(webUiDir.dir("build/client"))
+    inputs.file(webUiDir.file("copy.ts"))
     outputs.dir(webStaticResourcesDir)
 }
 
