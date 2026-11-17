@@ -138,7 +138,7 @@ private val SAMPLE = Settings(
     ocrModelId = id(5),
     ocrPrompt = "ocr",
     compressPrompt = "compress",
-    enableAutoCompress = true,
+    enableAutoCompress = false,
     autoCompressThreshold = 0.9f,
     assistantId = id(20),
     providers = listOf(ProviderSetting.OpenAI(id = id(31), name = "Provider")),
