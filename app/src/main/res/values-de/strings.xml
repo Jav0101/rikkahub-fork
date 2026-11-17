@@ -1514,6 +1514,7 @@
   <string name="setting_page_asr_silence_duration">Stilledauer bis zum Sprachende</string>
   <string name="assistant_page_memory_dream_updated">Erinnerung aktualisiert: %s</string>
   <string name="assistant_page_memory_dream_removed">%s entfernt</string>
+  <string name="assistant_page_memory_dream_orphans">Ursprüngliche Unterhaltung nicht lesbar, %1$d Block/Blöcke entfernt: %2$s</string>
   <string name="assistant_page_memory_updated_at">Aktualisiert %s</string>
   <string name="assistant_page_memory_section_you">Du</string>
   <string name="assistant_page_memory_section_topics">Themen</string>

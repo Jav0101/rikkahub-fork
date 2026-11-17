@@ -1567,6 +1567,7 @@
   <string name="assistant_page_memory_dream_no_changes">Нет ничего нового для запоминания</string>
   <string name="assistant_page_memory_dream_updated">Память обновлена: %s</string>
   <string name="assistant_page_memory_dream_removed">удалено %s</string>
+  <string name="assistant_page_memory_dream_orphans">Не удалось прочитать исходный диалог, удалено блоков: %1$d (%2$s)</string>
   <string name="memory_file_page_aliases">Также известен как</string>
   <string name="memory_file_page_details">Подробности</string>
   <string name="memory_file_page_path">Путь</string>

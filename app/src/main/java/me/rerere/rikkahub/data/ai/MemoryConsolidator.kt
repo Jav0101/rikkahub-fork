@@ -190,10 +190,21 @@ class MemoryConsolidator(
         // 没有待整理的块时，只有手动清理且记忆库里有东西才值得调用模型
         if (pending.isEmpty() && (!fullReview || files.isEmpty())) return null
 
-        val units = buildUnits(memoryId, pending, assistantsById.keys)
+        val plan = buildUnits(memoryId, pending, assistantsById.keys)
+        val units = plan.units
         // 一个单元都排不出来（块都被跳过）：自动整理就到此为止，别为几个取不到原文的块
         // 白跑一次全库清理。手动整理才需要那一次纯清理
-        if (units.isEmpty() && !fullReview) return null
+        if (units.isEmpty() && !fullReview) {
+            // 只清掉了孤立块、没有可整理的内容：也得把结果带回去。
+            // 直接返回 null 的话，这次删除又变成无声的了
+            if (plan.removedBlocks.isEmpty()) return null
+            return MemoryConsolidationRun(
+                memoryId = memoryId,
+                finishedAt = System.currentTimeMillis(),
+                fullReview = false,
+                removedOrphanBlocks = plan.removedBlocks,
+            )
+        }
         val modelAssistant = units.firstOrNull()?.conversations?.firstOrNull()?.id
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             ?.let { conversationRepo.getConversationById(it) }
@@ -277,6 +288,7 @@ class MemoryConsolidator(
             // 界面上要能看到「这批处理了多少轮、切成几批」，用来核对 48 轮的上限有没有生效
             turns = units.sumOf { it.turns },
             batches = units.size,
+            removedOrphanBlocks = plan.removedBlocks,
         )
     }
 
@@ -355,18 +367,27 @@ class MemoryConsolidator(
         memoryId: String,
         pending: List<MemoryBlock>,
         assistantIds: Set<Uuid>,
-    ): List<DigestUnit> {
+    ): UnitPlan {
         // 块 -> 对话 -> 日期 -> 轮次。按块归拢是为了合并小尾巴时能看见这个块一共有几天，
         // 顺手把块本身留住：单元要拿它的路径盖章、拿它的名字写 recall 标记
         val byBlock = mutableMapOf<MemoryBlock, MutableMap<String, MutableMap<LocalDate, MutableList<MemoryTurn>>>>()
         val conversations = mutableMapOf<String, Conversation>()
+        // 读不到原对话、被删掉的块：日志里记原因，结果里报块名
+        val removed = mutableListOf<String>()
         for (block in pending) {
             val conversationId = block.conversationId ?: continue
-            val conversation = runCatching { Uuid.parse(conversationId) }.getOrNull()
-                ?.let { conversationRepo.getConversationById(it) }
+            // 读对话这一步会抛异常：数据库一时被占、内存不够解一份长对话、某条消息解析不了。
+            // 以前一律当成「对话不存在」，删完不留任何痕迹，事后只能靠推理。
+            // 行为不变，只把原因和块名留下来
+            val read = runCatching { Uuid.parse(conversationId) }
+                .mapCatching { conversationRepo.getConversationById(it) }
+            val conversation = read.getOrNull()
             if (conversation == null) {
+                val reason = read.exceptionOrNull()?.toString() ?: "conversation not found"
+                Logging.log(TAG, "remove ${block.name}: conversation $conversationId, $reason")
                 // 对话被删掉了：块留着也没人能消化，会永远注入，直接删
                 memoryRepository.deleteFile(memoryId, block.path)
+                removed += block.name
                 continue
             }
             // 助手暂时关了记忆或换了记忆库：块先留着，等它回来还能继续整理
@@ -431,7 +452,7 @@ class MemoryConsolidator(
             }
             flush()
         }
-        return units
+        return UnitPlan(units = units, removedBlocks = removed)
     }
 
     /**
@@ -473,6 +494,17 @@ class MemoryConsolidator(
         }
     }
 }
+
+/**
+ * 排完单元的结果：要跑的单元，以及这一轮被删掉的孤立块。
+ *
+ * 孤立块以前删了就删了，日志和界面都不留痕，事后只能靠推理才想得起有这回事。
+ * 带上块名是为了让「整理结果」那一行能说清是哪一块没了。
+ */
+private class UnitPlan(
+    val units: List<DigestUnit>,
+    val removedBlocks: List<String> = emptyList(),
+)
 
 /**
  * 一次整理的输入单元：同一个块、同一天、同一批对话。

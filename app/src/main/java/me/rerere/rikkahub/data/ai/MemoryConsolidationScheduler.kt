@@ -49,6 +49,13 @@ data class MemoryConsolidationRun(
     val deletedPaths: List<String> = emptyList(),
     /** [changedPaths] 里各个文件在界面上显示的标题 */
     val titles: Map<String, String> = emptyMap(),
+    /**
+     * 因为读不到原对话被删掉的压缩块名。
+     *
+     * 这类块留着也没人能消化，注定一直占着注入窗口，所以照删；但删之前必须留下痕迹，
+     * 否则「某天的块突然没了」只能靠猜——块名带进结果就是为了这个
+     */
+    val removedOrphanBlocks: List<String> = emptyList(),
     /** 整理进度推进了的对话；为空说明这次没有推进任何对话 */
     val advancedConversations: Set<Uuid> = emptySet(),
     /** 这一批带了多少轮对话 */
@@ -59,7 +66,8 @@ data class MemoryConsolidationRun(
     val duration: Duration = Duration.ZERO,
     val error: String? = null,
 ) {
-    val hasChanges: Boolean get() = changedPaths.isNotEmpty() || deletedPaths.isNotEmpty()
+    val hasChanges: Boolean
+        get() = changedPaths.isNotEmpty() || deletedPaths.isNotEmpty() || removedOrphanBlocks.isNotEmpty()
 }
 
 /** 手动整理分了几批时合成一次结果：后一批的改动覆盖前一批，失败时保留失败信息 */
@@ -70,6 +78,7 @@ internal operator fun MemoryConsolidationRun.plus(next: MemoryConsolidationRun):
         changedPaths = (changedPaths + next.changedPaths).distinct() - next.deletedPaths.toSet(),
         deletedPaths = deleted,
         titles = (titles + next.titles) - deleted.toSet(),
+        removedOrphanBlocks = (removedOrphanBlocks + next.removedOrphanBlocks).distinct(),
         advancedConversations = advancedConversations + next.advancedConversations,
         turns = turns + next.turns,
         batches = batches + next.batches,

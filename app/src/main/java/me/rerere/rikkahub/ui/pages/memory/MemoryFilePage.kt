@@ -59,6 +59,8 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.SelectableContent
 import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.ItemAction
+import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
@@ -205,12 +207,18 @@ fun MemoryFilePage(memoryId: String, path: String?) {
                                 contentDescription = stringResource(R.string.edit),
                             )
                         }
-                        IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(
-                                imageVector = HugeIcons.Delete01,
-                                contentDescription = stringResource(R.string.delete),
-                            )
-                        }
+                        // 删除收进「三个点」里：顶栏直接摆垃圾桶时，编辑键就在旁边，
+                        // 手一滑就是一次不可逆的删除。现在要点两下才走到确认框
+                        ItemActionMenu(
+                            actions = listOf(
+                                ItemAction(
+                                    text = stringResource(R.string.delete),
+                                    icon = HugeIcons.Delete01,
+                                    destructive = true,
+                                    onClick = { showDeleteDialog = true },
+                                ),
+                            ),
+                        )
                     }
                 },
                 scrollBehavior = scrollBehavior,
