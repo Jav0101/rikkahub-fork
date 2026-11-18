@@ -677,8 +677,9 @@
   <string name="setting_display_page_skip_crop_image_desc">匯入圖片或拍照後跳過裁剪介面</string>
   <string name="setting_display_page_skip_crop_image_title">跳過圖片編輯</string>
   <string name="setting_display_page_image_compress_title">傳送圖片前壓縮</string>
-  <string name="setting_display_page_image_compress_desc">選圖後自動等比縮到長邊上限，不裁切；壓縮後原圖不會保留</string>
+  <string name="setting_display_page_image_compress_desc">選圖後自動等比縮小，不裁切。一般照片長邊 600；長截圖按寬度 600 算，避免文字糊掉。壓縮後原圖不會保留</string>
   <string name="setting_display_page_image_compress_off">不壓縮</string>
+  <string name="setting_display_page_image_compress_on">壓縮</string>
   <string name="setting_display_page_title">顯示設定</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">啟用後，TTS 只會朗讀引號內的內容</string>
   <string name="setting_display_page_tts_only_read_quoted_title">僅朗讀引用的 TTS 內容</string>

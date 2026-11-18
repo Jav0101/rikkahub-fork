@@ -163,7 +163,12 @@ data class DisplaySetting(
     val fontSizeRatio: Float = 1.0f,
     val enableMessageGenerationHapticEffect: Boolean = false,
     val skipCropImage: Boolean = true,
-    // 发送图片前压到长边不超过这个值（等比、不裁剪）；0 = 不压缩
+    /**
+     * 发送图片前是否压缩：0 = 不压缩，大于 0 = 压缩（尺寸规则见 ImageCompressor）。
+     *
+     * 名字沿用早期的「长边上限」，是为了让老数据里存着的 600 / 1024 平滑变成「开启」；
+     * 具体压到多大已经不由这个值决定，它只当开关用。
+     */
     val imageCompressMaxEdge: Int = 0,
     val enableNotificationOnMessageGeneration: Boolean = false,
     val enableLiveUpdateNotification: Boolean = false,

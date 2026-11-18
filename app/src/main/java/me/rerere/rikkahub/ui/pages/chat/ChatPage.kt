@@ -174,7 +174,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
         if (files.isNotEmpty()) {
             val localFiles = filesManager.createChatFilesWithImageCompression(
                 files,
-                setting.displaySetting.imageCompressMaxEdge,
+                setting.displaySetting.imageCompressMaxEdge > 0,
             )
             val contentTypes = files.mapNotNull { file ->
                 filesManager.getFileMimeType(file)

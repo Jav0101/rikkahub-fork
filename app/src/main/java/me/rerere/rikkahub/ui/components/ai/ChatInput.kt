@@ -542,7 +542,7 @@ private fun TextInputRow(
                                     state.addImages(
                                         filesManager.createChatFilesWithImageCompression(
                                             listOf(uri),
-                                            settings.displaySetting.imageCompressMaxEdge,
+                                            settings.displaySetting.imageCompressMaxEdge > 0,
                                         )
                                     )
                                 }

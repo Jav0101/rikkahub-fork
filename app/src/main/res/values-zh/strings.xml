@@ -717,8 +717,9 @@
   <string name="setting_display_page_skip_crop_image_desc">导入图片或拍照后跳过裁剪界面</string>
   <string name="setting_display_page_skip_crop_image_title">跳过图片编辑</string>
   <string name="setting_display_page_image_compress_title">发送图片前压缩</string>
-  <string name="setting_display_page_image_compress_desc">选图后自动等比缩到长边上限，不裁剪；压缩后原图不会保留</string>
+  <string name="setting_display_page_image_compress_desc">选图后自动等比缩小，不裁剪。普通照片长边 600；长截图按宽度 600 算，避免文字糊掉。压缩后原图不会保留</string>
   <string name="setting_display_page_image_compress_off">不压缩</string>
+  <string name="setting_display_page_image_compress_on">压缩</string>
   <string name="setting_display_page_title">显示设置</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">启用后，TTS 仅朗读引号（包括\" \"、\' \'、“”、‘’、「」、『』）内的内容</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS仅朗读引用内容</string>

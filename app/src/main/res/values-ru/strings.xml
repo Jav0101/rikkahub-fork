@@ -669,8 +669,9 @@
   <string name="setting_display_page_skip_crop_image_desc">Пропустить обрезку после импорта изображений или съёмки</string>
   <string name="setting_display_page_skip_crop_image_title">Пропустить редактирование изображения</string>
   <string name="setting_display_page_image_compress_title">Сжимать изображения перед отправкой</string>
-  <string name="setting_display_page_image_compress_desc">После выбора изображение пропорционально уменьшается по длинной стороне; без обрезки, оригинал не сохраняется</string>
+  <string name="setting_display_page_image_compress_desc">После выбора изображение пропорционально уменьшается: обычные фото — до 600 px по длинной стороне, длинные скриншоты — до 600 px по ширине; без обрезки, оригинал не сохраняется</string>
   <string name="setting_display_page_image_compress_off">Выкл.</string>
+  <string name="setting_display_page_image_compress_on">Вкл.</string>
   <string name="setting_display_page_title">Настройки отображения</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">Если включено, TTS читает только текст в кавычках</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS читать только цитированный контент</string>

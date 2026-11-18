@@ -724,8 +724,9 @@
   <string name="setting_display_page_skip_crop_image_desc">Skip crop interface after importing images or taking photos</string>
   <string name="setting_display_page_skip_crop_image_title">Skip Image Editing</string>
   <string name="setting_display_page_image_compress_title">Compress images before sending</string>
-  <string name="setting_display_page_image_compress_desc">Scale images down to the long-edge limit after picking; no cropping, and the original is not kept</string>
+  <string name="setting_display_page_image_compress_desc">Photos are scaled down to 600px on the long edge, tall screenshots to 600px wide so text stays readable; no cropping, and the original is not kept</string>
   <string name="setting_display_page_image_compress_off">Off</string>
+  <string name="setting_display_page_image_compress_on">On</string>
   <string name="setting_display_page_title">Display Settings</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">When enabled, TTS will only read content within quotation marks (including\" \", \' \', “”, ‘’, 「」, 『』)</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS Read Quoted Content Only</string>

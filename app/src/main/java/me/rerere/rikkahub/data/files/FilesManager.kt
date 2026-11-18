@@ -145,13 +145,13 @@ class FilesManager(
     }
 
     /**
-     * 导入聊天附件，图片按 [maxEdge] 等比压缩后落盘；非图片原样复制。
+     * 导入聊天附件，图片按 [enabled] 决定是否等比压缩后落盘；非图片原样复制。
      *
      * 压不了（已经是小图、动图、解码失败）也退回原样复制，不会因为压缩失败丢附件。
      * 压缩后的文件就是消息里实际发送的那份，原图不保留。
      */
-    suspend fun createChatFilesWithImageCompression(uris: List<Uri>, maxEdge: Int): List<Uri> = withContext(Dispatchers.IO) {
-        if (maxEdge <= 0) return@withContext createChatFilesByContents(uris)
+    suspend fun createChatFilesWithImageCompression(uris: List<Uri>, enabled: Boolean): List<Uri> = withContext(Dispatchers.IO) {
+        if (!enabled) return@withContext createChatFilesByContents(uris)
         val dir = context.filesDir.resolve(FileFolders.UPLOAD)
         if (!dir.exists()) {
             dir.mkdirs()
@@ -161,7 +161,7 @@ class FilesManager(
             val compressed = runCatching {
                 val mime = getFileMimeType(uri)
                 if (mime != null && !mime.startsWith("image/")) null
-                else ImageCompressor.compress(context, uri, maxEdge)
+                else ImageCompressor.compress(context, uri)
             }.getOrNull()
             if (compressed == null) {
                 newUris += createChatFilesByContents(listOf(uri))

@@ -675,8 +675,9 @@
   <string name="setting_display_page_skip_crop_image_desc">Überspringe die Zuschneideoberfläche nach dem Importieren oder Aufnehmen von Bildern</string>
   <string name="setting_display_page_skip_crop_image_title">Bildbearbeitung überspringen</string>
   <string name="setting_display_page_image_compress_title">Bilder vor dem Senden komprimieren</string>
-  <string name="setting_display_page_image_compress_desc">Bilder werden nach der Auswahl proportional auf die lange Kante verkleinert; kein Zuschneiden, das Original wird nicht behalten</string>
+  <string name="setting_display_page_image_compress_desc">Bilder werden nach der Auswahl proportional verkleinert: Fotos auf 600 px lange Kante, lange Screenshots auf 600 px Breite; kein Zuschneiden, das Original wird nicht behalten</string>
   <string name="setting_display_page_image_compress_off">Aus</string>
+  <string name="setting_display_page_image_compress_on">An</string>
   <string name="setting_display_page_title">Anzeigeeinstellungen</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">Wenn aktiviert, liest TTS nur Inhalte in Anführungszeichen vor (einschließlich \" \", \' \', “”, ‘’, 「」, 『』)</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS liest nur zitierte Inhalte vor</string>

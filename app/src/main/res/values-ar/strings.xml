@@ -816,8 +816,9 @@
   <string name="setting_display_page_skip_crop_image_desc">تخطي واجهة الاقتصاص بعد استيراد الصور أو التقاطها</string>
   <string name="setting_display_page_skip_crop_image_title">تخطي تعديل الصور</string>
   <string name="setting_display_page_image_compress_title">ضغط الصور قبل الإرسال</string>
-  <string name="setting_display_page_image_compress_desc">يتم تصغير الصورة بعد الاختيار مع الحفاظ على النسبة حتى الحد الأقصى للضلع الطويل؛ دون قص، ولا يتم الاحتفاظ بالأصل</string>
+  <string name="setting_display_page_image_compress_desc">يتم تصغير الصورة بعد الاختيار مع الحفاظ على النسبة: الصور العادية حتى 600 بكسل للضلع الأطول، ولقطات الشاشة الطويلة حتى 600 بكسل للعرض؛ دون قص، ولا يتم الاحتفاظ بالأصل</string>
   <string name="setting_display_page_image_compress_off">إيقاف</string>
+  <string name="setting_display_page_image_compress_on">ضغط</string>
   <string name="setting_display_page_title">إعدادات العرض</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">عند التمكين، سيقرأ TTS المحتوى الواقع بين علامات الاقتباس فقط (بما في ذلك \" \", \' \', “”, ‘’, 「」, 『』)</string>
   <string name="setting_display_page_tts_only_read_quoted_title">قراءة TTS للمحتوى المقتبس فقط</string>

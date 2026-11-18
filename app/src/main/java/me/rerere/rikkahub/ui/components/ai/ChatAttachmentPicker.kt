@@ -53,7 +53,7 @@ internal fun rememberChatAttachmentPickerActions(
     val toaster = LocalToaster.current
     val filesManager: FilesManager = koinInject()
     val scope = rememberCoroutineScope()
-    val imageMaxEdge = setting.displaySetting.imageCompressMaxEdge
+    val imageCompress = setting.displaySetting.imageCompressMaxEdge > 0
     val cameraPermission = rememberPermissionState(PermissionCamera)
     PermissionManager(permissionState = cameraPermission)
 
@@ -62,7 +62,7 @@ internal fun rememberChatAttachmentPickerActions(
     val launchCameraCrop = useCropLauncher(
         onCroppedImageReady = { croppedUri ->
             inputState.addImages(
-                filesManager.createChatFilesWithImageCompression(listOf(croppedUri), imageMaxEdge)
+                filesManager.createChatFilesWithImageCompression(listOf(croppedUri), imageCompress)
             )
             onAttachmentAdded()
         },
@@ -82,7 +82,7 @@ internal fun rememberChatAttachmentPickerActions(
                 cameraOutputUri = null
                 scope.launch {
                     inputState.addImages(
-                        filesManager.createChatFilesWithImageCompression(listOf(capturedUri), imageMaxEdge)
+                        filesManager.createChatFilesWithImageCompression(listOf(capturedUri), imageCompress)
                     )
                     capturedFile?.delete()
                     onAttachmentAdded()
@@ -113,7 +113,7 @@ internal fun rememberChatAttachmentPickerActions(
     val launchImageCrop = useCropLauncher(
         onCroppedImageReady = { croppedUri ->
             inputState.addImages(
-                filesManager.createChatFilesWithImageCompression(listOf(croppedUri), imageMaxEdge)
+                filesManager.createChatFilesWithImageCompression(listOf(croppedUri), imageCompress)
             )
             onAttachmentAdded()
         },
@@ -127,7 +127,7 @@ internal fun rememberChatAttachmentPickerActions(
                 } else {
                     scope.launch {
                         inputState.addImages(
-                            filesManager.createChatFilesWithImageCompression(selectedUris, imageMaxEdge)
+                            filesManager.createChatFilesWithImageCompression(selectedUris, imageCompress)
                         )
                         onAttachmentAdded()
                     }

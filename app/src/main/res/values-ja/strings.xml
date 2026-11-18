@@ -669,8 +669,9 @@
   <string name="setting_display_page_skip_crop_image_desc">画像をインポートするか写真を撮影した後、クロップ画面をスキップ</string>
   <string name="setting_display_page_skip_crop_image_title">画像編集をスキップ</string>
   <string name="setting_display_page_image_compress_title">送信前に画像を圧縮</string>
-  <string name="setting_display_page_image_compress_desc">選択後に長辺の上限まで比率を保って縮小します。切り抜きはせず、元画像は保持されません</string>
+  <string name="setting_display_page_image_compress_desc">選択後に比率を保って縮小します。通常の写真は長辺 600px、縦長のスクリーンショットは幅 600px まで。切り抜きはせず、元画像は保持されません</string>
   <string name="setting_display_page_image_compress_off">圧縮しない</string>
+  <string name="setting_display_page_image_compress_on">圧縮する</string>
   <string name="setting_display_page_title">表示設定</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">有効にすると、TTSは引用符内のコンテンツのみを読み上げます</string>
   <string name="setting_display_page_tts_only_read_quoted_title">引用部分のみTTSで読み上げ</string>

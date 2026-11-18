@@ -207,21 +207,28 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text(stringResource(R.string.setting_display_page_image_compress_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_image_compress_desc)) },
                     ) {
-                        val options = listOf(0, 1024, 600)
+                        // 只留「压 / 不压」两个选择：压到多大由图片形状自动决定，不需要用户判断。
+                        // 600 只是写进设置的一个非零值，真正的尺寸规则在 ImageCompressor 里
+                        val options = listOf(0, 600)
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            options.forEachIndexed { index, edge ->
+                            options.forEachIndexed { index, value ->
                                 SegmentedButton(
                                     shape = SegmentedButtonDefaults.itemShape(index, options.size),
                                     onClick = {
-                                        updateDisplaySetting(displaySetting.copy(imageCompressMaxEdge = edge))
+                                        updateDisplaySetting(displaySetting.copy(imageCompressMaxEdge = value))
                                     },
-                                    selected = displaySetting.imageCompressMaxEdge == edge,
+                                    // 老数据可能存着 1024，同样算「开」
+                                    selected = if (value == 0) {
+                                        displaySetting.imageCompressMaxEdge == 0
+                                    } else {
+                                        displaySetting.imageCompressMaxEdge > 0
+                                    },
                                 ) {
                                     Text(
-                                        if (edge == 0) {
+                                        if (value == 0) {
                                             stringResource(R.string.setting_display_page_image_compress_off)
                                         } else {
-                                            edge.toString()
+                                            stringResource(R.string.setting_display_page_image_compress_on)
                                         }
                                     )
                                 }

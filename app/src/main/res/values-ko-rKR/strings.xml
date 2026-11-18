@@ -669,8 +669,9 @@
   <string name="setting_display_page_skip_crop_image_desc">이미지를 가져오거나 사진을 찍은 후 자르기 화면 건너뛰기</string>
   <string name="setting_display_page_skip_crop_image_title">이미지 편집 건너뛰기</string>
   <string name="setting_display_page_image_compress_title">이미지 전송 전 압축</string>
-  <string name="setting_display_page_image_compress_desc">선택한 이미지를 비율을 유지한 채 긴 변 기준으로 축소합니다. 자르지 않으며 원본은 보관하지 않습니다</string>
+  <string name="setting_display_page_image_compress_desc">선택한 이미지를 비율을 유지한 채 축소합니다. 일반 사진은 긴 변 600px, 세로로 긴 스크린샷은 너비 600px까지. 자르지 않으며 원본은 보관하지 않습니다</string>
   <string name="setting_display_page_image_compress_off">압축 안 함</string>
+  <string name="setting_display_page_image_compress_on">압축</string>
   <string name="setting_display_page_title">디스플레이 설정</string>
   <string name="setting_display_page_tts_only_read_quoted_desc">활성화하면 TTS가 따옴표 안의 내용만 읽습니다</string>
   <string name="setting_display_page_tts_only_read_quoted_title">TTS가 인용 콘텐츠만 읽기</string>
