@@ -81,6 +81,8 @@ class ChatTurnContext(
     val memories: List<MemoryFile>,
     // 本轮按她最新发言从 /recall.md 检索出的短期条目；注入在上下文末尾，不进 system prompt 以免打爆缓存
     val recallEntries: List<RecallEntry>,
+    // 这轮召回的打分明细：只给界面看，不参与请求组装
+    val recallDiagnostics: String? = null,
     val tools: List<Tool>,
 )
 
@@ -118,6 +120,14 @@ class ChatRequestFactory(
         val model = settings.getChatModelOf(conversation)
             ?: throw IllegalStateException("No chat model selected")
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
+        // 向量检索开关打开才走 RRF 融合；否则传 null 走纯词法。
+        // 条目和打分明细一起取回来，省得为了写明细分两次检索
+        val recall = if (assistant.enableMemory && settings.recallEnabled) {
+            val vector = if (settings.vectorRecallEnabled) recallVector else null
+            MemoryRecall.searchForConversation(memoryRepository, assistant.memoryId, conversation, vector)
+        } else {
+            RecallResult(emptyList())
+        }
         return ChatTurnContext(
             settings = settings,
             assistant = assistant,
@@ -127,13 +137,8 @@ class ChatRequestFactory(
             conversationSystemPrompt = conversation.customSystemPrompt,
             workspaceCwd = conversation.workspaceCwd,
             memories = if (assistant.enableMemory) memoryRepository.getFiles(assistant.memoryId) else emptyList(),
-            recallEntries = if (assistant.enableMemory && settings.recallEnabled) {
-                // 向量检索开关打开才走 RRF 融合；否则传 null 走纯词法
-                val vector = if (settings.vectorRecallEnabled) recallVector else null
-                MemoryRecall.searchForConversation(memoryRepository, assistant.memoryId, conversation, vector)
-            } else {
-                emptyList()
-            },
+            recallEntries = recall.entries,
+            recallDiagnostics = recall.diagnostics,
             tools = chatToolFactory.createTools(
                 settings = settings,
                 assistant = assistant,

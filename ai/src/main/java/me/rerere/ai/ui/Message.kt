@@ -56,6 +56,16 @@ data class UIMessage(
      * 只给界面看，组装请求时不读它；它不在 [parts] 里，复制、导出都不带。
      */
     val recallSnapshot: String? = null,
+    /**
+     * 这一轮召回的打分明细：候选几条、命中了哪些钩子、词法/向量各排第几、
+     * 是被余弦底闸拦下还是没挤进前三（格式见 MemoryRecall.searchWithDiagnostics）。
+     *
+     * 召回不准的时候，光看"召回了哪几条"分不清是哪一环出的问题——是钩子匹配错了、
+     * 还是新鲜度把老条目压死了、还是底闸根本没放行。明细把每一环都摊开。
+     *
+     * 和 [recallSnapshot] 一样只给界面看，不参与请求组装，也不在 [parts] 里。
+     */
+    val recallTrace: String? = null,
     // 请求期间生成的内部消息；该标记仅在内存中使用
     @Transient
     val isSynthetic: Boolean = false,

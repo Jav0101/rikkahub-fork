@@ -1656,6 +1656,10 @@
   <string name="chat_message_recall_undo">Undo</string>
   <string name="chat_message_recall_failed">Couldn\'t delete, try again</string>
   <string name="chat_message_recall_empty">Nothing left here</string>
+  <string name="chat_message_recall_trace_show">Scoring detail</string>
+  <string name="chat_message_recall_trace_hide">Hide detail</string>
+  <string name="chat_message_recall_trace_copy">Copy</string>
+  <string name="chat_message_recall_trace_copied">Copied</string>
   <string name="chat_message_usage_steps">%1$d steps</string>
   <string name="chat_message_usage_context_short">%1$s ctx</string>  <string name="chat_message_usage_cached_short">(%1$s cached)</string>
   <string name="chat_message_usage_context">Context</string>

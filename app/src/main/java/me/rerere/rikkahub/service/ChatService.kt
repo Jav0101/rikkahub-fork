@@ -772,6 +772,8 @@ class ChatService(
             val recallSnapshot = turn.recallEntries
                 .takeIf { it.isNotEmpty() }
                 ?.let { MemoryRecall.encodeSnapshot(it) }
+            // 明细和条目同源，一起挂到消息上：事后要问"为什么是这几条"时才有东西可看
+            val recallTrace = turn.recallDiagnostics
 
             var finishReason: AgentFinishReason? = null
             // 循环里每轮都会重新取，这里记下最后一轮的节点，出了循环还要用它定位刚写完的回复
@@ -807,7 +809,10 @@ class ChatService(
                             is AgentEvent.MessageUpdated -> {
                                 // 生成过程中只有网络重试的提示会留着，收到新内容说明重试已经成功
                                 session.processingStatus.value = null
-                                val updated = event.message.copy(recallSnapshot = recallSnapshot)
+                                val updated = event.message.copy(
+                                    recallSnapshot = recallSnapshot,
+                                    recallTrace = recallTrace,
+                                )
                                 session.update { it.upsertMessage(replyNodeId, updated) }
                                 session.replyMessageId.value = updated.id
                                 // 通知等边缘副作用由 ChatNotificationManager 消费；
@@ -1390,6 +1395,13 @@ class ChatService(
                 } ?: return@withLoadedSession false
                 session.flush()
 
+                // 思考链翻译：主动消息和正常回复走同一套，否则界面上只有原文没有译文。
+                // 和正常回复一样异步跑，不拖慢投递本身
+                val proactiveNodeId = updated.messageNodes.last().id
+                sessionManager.launchWithSession(updated.id) { active ->
+                    translateReasoning(active, proactiveNodeId)
+                }
+
                 // 只有真带上了才记一次额度：模型回 PASS 的那次不该消耗
                 if (weather != null) {
                     val state = weatherGateAfterSend(
@@ -1538,6 +1550,12 @@ class ChatService(
                 }
                 session.flush()
                 scheduledMessageStore.remove(message.id)
+
+                // 纸条同样要翻思考链：它和随机主动消息长得一样，只有投递理由不同
+                val scheduledNodeId = updated.messageNodes.last().id
+                sessionManager.launchWithSession(updated.id) { active ->
+                    translateReasoning(active, scheduledNodeId)
+                }
 
                 notifyProactiveMessage(
                     conversationId = updated.id,

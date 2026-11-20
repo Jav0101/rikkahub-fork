@@ -457,4 +457,50 @@ class MemoryRecallTest {
 
         assertEquals(280, MemoryRecall.window(content, today).count)
     }
+
+    @Test
+    fun `明细列出入选和落选的分数构成`() {
+        val entries = listOf(
+            e("2026-10-19", "用户喜欢喝拿铁咖啡"),
+            e("2026-10-18", "用户在学吉他"),
+            e("2026-10-17", "用户聊过咖啡拉花教程"),
+            e("2026-10-16", "用户想去杭州出差"),
+        )
+
+        val result = MemoryRecall.searchWithDiagnostics(entries, "还想喝拿铁咖啡", today, cosines = null)
+
+        // 结果本身不能因为多记明细而改变
+        assertEquals(listOf("2026-10-19", "2026-10-17"), result.entries.map { it.date.toString() })
+        val trace = result.diagnostics!!
+        assertTrue(trace, trace.contains("候选 4 条"))
+        assertTrue(trace, trace.contains("词法 2"))
+        assertTrue(trace, trace.contains("入选"))
+        // 命中的钩子要写出来，调陪衬词表时才知道是哪几个词把人拉进来的
+        assertTrue(trace, trace.contains("拿铁"))
+        assertTrue(trace, trace.contains("RRF"))
+    }
+
+    @Test
+    fun `明细标明被余弦底闸拦下的条目`() {
+        val entries = listOf(e("2026-10-19", "用户喜欢喝拿铁咖啡"))
+
+        val result = MemoryRecall.searchWithDiagnostics(
+            entries = entries,
+            query = "还想喝拿铁咖啡",
+            today = today,
+            cosines = doubleArrayOf(0.3),
+        )
+
+        assertTrue(result.entries.isEmpty())
+        val trace = result.diagnostics!!
+        assertTrue(trace, trace.contains("底闸"))
+        assertTrue(trace, trace.contains("0.30"))
+    }
+
+    @Test
+    fun `一条候选都没有时不写明细`() {
+        val result = MemoryRecall.searchWithDiagnostics(emptyList(), "拿铁咖啡", today, cosines = null)
+        assertTrue(result.entries.isEmpty())
+        assertNull(result.diagnostics)
+    }
 }

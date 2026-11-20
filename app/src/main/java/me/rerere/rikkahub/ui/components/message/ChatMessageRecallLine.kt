@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.components.message
 
+import android.content.ClipData
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,7 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.rerere.ai.ui.UIMessage
@@ -88,6 +93,7 @@ fun ChatMessageRecallLine(
         ChatMessageRecallSheet(
             memoryId = assistant.memoryId,
             remaining = remaining,
+            trace = message.recallTrace,
             lastRemoval = lastRemoval,
             onRemove = { entry, lines -> lastRemoval = entry to lines },
             onRestore = { lastRemoval = null },
@@ -100,6 +106,7 @@ fun ChatMessageRecallLine(
 private fun ChatMessageRecallSheet(
     memoryId: String,
     remaining: SnapshotStateList<RecallEntry>,
+    trace: String?,
     lastRemoval: Pair<RecallEntry, List<String>>?,
     onRemove: (RecallEntry, List<String>) -> Unit,
     onRestore: () -> Unit,
@@ -129,6 +136,7 @@ private fun ChatMessageRecallSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            RecallTraceSection(trace = trace)
             if (remaining.isEmpty()) {
                 Text(
                     text = stringResource(R.string.chat_message_recall_empty),
@@ -219,6 +227,71 @@ private fun ChatMessageRecallSheet(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+        }
+    }
+}
+
+/**
+ * 打分明细：默认折叠，展开后是等宽多行文本，可以整段复制。
+ *
+ * 放在条目列表上方而不是塞进每一条里——明细回答的是「这一轮怎么选出这三条的」，
+ * 属于整轮的上下文，拆散了反而读不出因果。用等宽字体是为了让分数列能对上。
+ */
+@Composable
+private fun RecallTraceSection(trace: String?) {
+    if (trace.isNullOrBlank()) return
+    var expanded by remember(trace) { mutableStateOf(false) }
+    var copied by remember(trace) { mutableStateOf(false) }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(
+                if (expanded) {
+                    R.string.chat_message_recall_trace_hide
+                } else {
+                    R.string.chat_message_recall_trace_show
+                }
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 4.dp),
+        )
+        TextButton(
+            onClick = {
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("recall-trace", trace)))
+                    copied = true
+                }
+            },
+        ) {
+            Text(
+                stringResource(
+                    if (copied) {
+                        R.string.chat_message_recall_trace_copied
+                    } else {
+                        R.string.chat_message_recall_trace_copy
+                    }
+                )
+            )
+        }
+    }
+    if (expanded) {
+        SelectionContainer {
+            Text(
+                text = trace,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
