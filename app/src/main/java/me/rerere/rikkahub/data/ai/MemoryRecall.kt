@@ -6,7 +6,6 @@ import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.pow
 
@@ -29,10 +28,6 @@ private const val RECALL_TOP_K = 3
 
 // 打分明细里正文只留开头几个字：够认出是哪条，不把正文再抄一遍
 private const val ENTRY_PREVIEW_CHARS = 16
-// 命中的钩子最多列几个，前三个足够看出是哪类词把它拉进来的
-private const val HOOK_PREVIEW = 3
-// 落选最多列几条
-private const val LOSER_PREVIEW = 5
 
 // 只命中一个钩子时，这个钩子在候选集里最多出现在这么多条中才算证据。
 // 「今天」「准备」这种通用词能出现在十几条里，靠它们匹配等于没匹配
@@ -78,15 +73,15 @@ data class RecallEntry(
 /**
  * 一次召回的完整结果：真正注入的条目，以及给界面看的打分明细。
  *
- * 明细是为了回答"为什么是这几条"——召回调参最难受的地方就是只有一个结果没有过程：
- * 明明更相关的条目没进来，或者一条明显无关的挤进了前三，都看不出是哪一环出的问题。
- * 明细把每一环都摊开：命中了哪些钩子、词法排第几、向量余弦多少、有没有被底闸拦下。
+ * 明细只回答一个问题——**这条是被哪几个词拉进来的**，好让人决定要不要把那个词拉黑。
+ * 更细的内部参数（命中强度、新鲜度、融合分）不往外暴露：调参时没人会去动它们，
+ * 摆出来只是让人多猜一层。
  *
- * 没有候选、或者查询本身不召回时 [diagnostics] 为 null。
+ * 没有候选、或者查询本身不召回时 [trace] 为 null。
  */
 data class RecallResult(
     val entries: List<RecallEntry>,
-    val diagnostics: String? = null,
+    val trace: RecallTrace? = null,
 )
 
 /**
@@ -374,8 +369,9 @@ object MemoryRecall {
         today: LocalDate,
         cosines: DoubleArray? = null,
         exclusion: RecallExclusion = RecallExclusion(),
+        fillers: Set<String> = emptySet(),
     ): List<RecallEntry> =
-        searchWithDiagnostics(entries, query, today, cosines, exclusion).entries
+        searchWithDiagnostics(entries, query, today, cosines, exclusion, fillers).entries
 
     /**
      * 用 [query]（她最新的发言）给条目打分。
@@ -398,6 +394,7 @@ object MemoryRecall {
         today: LocalDate,
         cosines: DoubleArray? = null,
         exclusion: RecallExclusion = RecallExclusion(),
+        fillers: Set<String> = emptySet(),
     ): RecallResult {
         if (entries.isEmpty() || query.isBlank()) return RecallResult(emptyList())
         val oldest = today.minusDays(RECALL_KEEP_DAYS)
@@ -405,18 +402,17 @@ object MemoryRecall {
         val windowed = entries.filter { !it.date.isBefore(oldest) && !exclusion.excludes(it) }
         if (windowed.isEmpty()) return RecallResult(emptyList())
 
-        val counts = windowed.groupingBy { it.text }.eachCount()
         val candidates = windowed
             .groupBy { it.text }
             .values
             .mapNotNull { group -> group.maxByOrNull { it.date } }
-        val queryHooks = tokenize(query)
+        val queryHooks = tokenize(query, fillers)
 
         // 文档频率只看候选集：一个 gram 在林子里越常见，越不能当作"相关"的证据。
         // 没有这一步，"今天""准备"这种词能把完全无关的条目顶到第一
         val documentFrequency = HashMap<String, Int>()
         for (candidate in candidates) {
-            val terms = tokenize(candidate.text).toHashSet()
+            val terms = tokenize(candidate.text, fillers).toHashSet()
             for (hook in queryHooks) {
                 if (hook in terms) documentFrequency[hook] = (documentFrequency[hook] ?: 0) + 1
             }
@@ -444,7 +440,7 @@ object MemoryRecall {
         } else {
             candidates
                 .mapNotNull { entry ->
-                    val terms = tokenize(entry.text).toHashSet()
+                    val terms = tokenize(entry.text, fillers).toHashSet()
                     val matched = queryHooks.filter { it in terms }
                     if (matched.isEmpty()) return@mapNotNull null
                     // 只命中一个钩子时它必须够少见，否则通用词也会把人拉进来
@@ -452,9 +448,8 @@ object MemoryRecall {
                         return@mapNotNull null
                     }
                     val hit = matched.sumOf { idf(it) }
-                    val repeat = 1.0 + 0.2 * minOf((counts[entry.text] ?: 1) - 1, 4)
                     val fresh = freshness(entry)
-                    Scored(entry, hit, hit * fresh * repeat, matched, fresh, repeat)
+                    Scored(entry, hit, hit * fresh, matched, fresh)
                 }
                 .sortedByDescending { it.score }
         }
@@ -485,121 +480,53 @@ object MemoryRecall {
             if (entry in lexicalEntries) RECALL_MIN_COSINE else RECALL_MIN_COSINE_VECTOR_ONLY
 
         val ranked = rrfScores.entries.sortedByDescending { it.value }
-        val passed = ranked.filter { (entry, _) ->
-            cosByText?.get(entry.text)?.let { cos -> cos >= gate(entry) } ?: true
-        }
-        val selected = passed.take(RECALL_TOP_K).map { it.key }
+        val chosen = ranked
+            .filter { (entry, _) ->
+                cosByText?.get(entry.text)?.let { cos -> cos >= gate(entry) } ?: true
+            }
+            .take(RECALL_TOP_K)
+            .map { it.key }
+            .sortedByDescending { it.date }
         return RecallResult(
-            entries = selected.sortedByDescending { it.date },
-            diagnostics = diagnosticsOf(
-                candidates = candidates.size,
-                lexicalRanked = lexicalRanked,
-                vectorRanked = vectorRanked,
-                ranked = ranked,
-                selected = selected,
-                cosByText = cosByText,
-                gate = { entry -> gate(entry) },
-            ),
+            entries = chosen,
+            trace = traceOf(candidates.size, chosen, lexicalRanked, cosByText),
         )
     }
 
     /**
-     * 把这一轮的打分写成人能读的几行：选中的逐条摊开词法/向量/融合三段，
-     * 落选的按融合分取前几条，并标出是被底闸拦下的还是没挤进前三。
+     * 只记两样：这条被哪几个词命中、语义相似度多少。
      *
-     * 正文只留开头几个字用来认人，明细不是正文的副本。
+     * 命中词拿出来是为了能点着屏蔽——误召回时想知道"是哪个词把它拉进来的"，
+     * 这一个信息就够；新鲜度、融合分那些属于实现细节，摆出来只会让人多猜一层。
      */
-    private fun diagnosticsOf(
+    private fun traceOf(
         candidates: Int,
-        lexicalRanked: List<Scored>,
-        vectorRanked: List<RecallEntry>,
-        ranked: List<Map.Entry<RecallEntry, Double>>,
         selected: List<RecallEntry>,
+        lexicalRanked: List<Scored>,
         cosByText: Map<String, Double>?,
-        gate: (RecallEntry) -> Double,
-    ): String {
-        val lexicalRank = HashMap<RecallEntry, Int>(lexicalRanked.size * 2)
-        lexicalRanked.forEachIndexed { index, scored -> lexicalRank[scored.entry] = index }
-        val vectorRank = HashMap<RecallEntry, Int>(vectorRanked.size * 2)
-        vectorRanked.forEachIndexed { index, entry -> vectorRank[entry] = index }
-        val rrfOf = HashMap<RecallEntry, Double>(ranked.size * 2)
-        ranked.forEach { (entry, value) -> rrfOf[entry] = value }
-
-        fun describe(entry: RecallEntry, rrf: Double): String = buildString {
-            append(' ').append(entry.date.monthValue).append('-').append(entry.date.dayOfMonth)
-            append(' ').append(entry.text.take(ENTRY_PREVIEW_CHARS))
-            append(" ｜ ")
-            val lex = lexicalRank[entry]
-            if (lex == null) {
-                append("词法 —")
-            } else {
-                val scored = lexicalRanked[lex]
-                append("词法 ").append(lex + 1)
-                append(" 命中「").append(scored.matched.take(HOOK_PREVIEW).joinToString(" ")).append("」 ")
-                append(num(scored.hit))
-                append('×').append(num(scored.freshness))
-                append('×').append(num(scored.repeat))
-            }
-            append(" ｜ 向量 ")
-            val cos = cosByText?.get(entry.text)
-            val vr = vectorRank[entry]
-            if (vr == null) {
-                append('—')
-            } else {
-                append(vr + 1)
-                if (cos != null) append(' ').append(num(cos))
-            }
-            append(" ｜ RRF ").append(num(rrf, 4))
-        }
-
-        return buildString {
-            append("候选 ").append(candidates).append(" 条")
-            append(" · 词法 ").append(lexicalRanked.size)
-            append(" · 向量 ").append(vectorRanked.size)
-            append(" · 未入榜 ").append(candidates - ranked.size)
-            append(" · 选中 ").append(selected.size)
-
-            if (selected.isNotEmpty()) {
-                append("\n入选")
-                for (entry in selected) {
-                    append('\n').append('·').append(describe(entry, rrfOf[entry] ?: 0.0))
-                }
-            }
-
-            val chosen = selected.toHashSet()
-            val losers = ranked.asSequence()
-                .filter { it.key !in chosen }
-                .take(LOSER_PREVIEW)
-                .toList()
-            if (losers.isNotEmpty()) {
-                append("\n落选")
-                for ((entry, value) in losers) {
-                    val cos = cosByText?.get(entry.text)
-                    val why = if (cos != null && cos < gate(entry)) {
-                        "底闸 " + num(cos) + " < " + num(gate(entry))
-                    } else {
-                        "没挤进前 " + RECALL_TOP_K
-                    }
-                    append('\n').append('·').append(describe(entry, value)).append(" ｜ ").append(why)
-                }
-            }
-        }
+    ): RecallTrace {
+        val matched = HashMap<RecallEntry, List<String>>(lexicalRanked.size * 2)
+        lexicalRanked.forEach { matched[it.entry] = it.matched }
+        return RecallTrace(
+            candidates = candidates,
+            entries = selected.map { entry ->
+                RecallTraceEntry(
+                    date = entry.date.toString(),
+                    text = entry.text.take(ENTRY_PREVIEW_CHARS),
+                    matched = matched[entry].orEmpty(),
+                    cosine = cosByText?.get(entry.text),
+                )
+            },
+        )
     }
 
-    private fun num(value: Double, digits: Int = 2): String =
-        String.format(Locale.ROOT, "%.${digits}f", value)
-
-    /**
-     * 门槛看 [hit]（命中钩子的 IDF 和），排序用 [score]（再乘新鲜度和重复度）。
-     * 后面几个字段只给打分明细用，不参与比较。
-     */
+    /** 门槛看 [hit]（命中钩子的 IDF 和），排序用 [score]（再乘新鲜度） */
     private data class Scored(
         val entry: RecallEntry,
         val hit: Double,
         val score: Double,
         val matched: List<String>,
         val freshness: Double,
-        val repeat: Double,
     )
 
     /** 取她最新一条非合成的发言作为 query 检索 recall 库；时间提醒等合成消息不能当 query */
@@ -608,6 +535,7 @@ object MemoryRecall {
         memoryId: String,
         conversation: Conversation,
         vector: RecallVector? = null,
+        fillers: Set<String> = emptySet(),
     ): RecallResult {
         val file = repository.getFile(memoryId, RECALL_PATH) ?: return RecallResult(emptyList())
         val query = conversation.currentMessages
@@ -628,6 +556,7 @@ object MemoryRecall {
             today = LocalDate.now(),
             cosines = cosines,
             exclusion = blocks.recallExclusion(),
+            fillers = fillers,
         )
     }
 
@@ -691,15 +620,18 @@ object MemoryRecall {
      * 宁可少切，也不让垃圾 gram 参与打分。
      *
      * 纯数字也丢掉：条目里的"21:20"和 query 里的"20 分钟"不该算相关。
+     *
+     * [fillers] 是人自己加的陪衬词：命中的片段进了黑名单就不再算数。作用在**片段**这一层——
+     * 屏蔽"今天"之后，任何含这两个字的组合都不再参与匹配。英语词按小写比对。
      */
     private val asciiRegex = Regex("[a-z0-9]+")
     private val hanRegex = Regex("\\p{IsHan}+")
 
-    private fun tokenize(text: String): List<String> {
+    private fun tokenize(text: String, fillers: Set<String> = emptySet()): List<String> {
         val terms = LinkedHashSet<String>()
         asciiRegex.findAll(text.lowercase()).forEach { match ->
             val word = match.value
-            if (word.length >= 2 && !word.all { it.isDigit() }) terms += word
+            if (word.length >= 2 && !word.all { it.isDigit() } && word !in fillers) terms += word
         }
         hanRegex.findAll(text).forEach { match ->
             val segment = match.value
@@ -707,6 +639,7 @@ object MemoryRecall {
             for (i in 0 until segment.length - 1) {
                 val gram = segment.substring(i, i + 2)
                 if (gram[0] in functionChars || gram[1] in functionChars) continue
+                if (gram in fillers) continue
                 terms += gram
             }
         }

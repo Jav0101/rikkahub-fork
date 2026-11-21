@@ -110,6 +110,13 @@
   <string name="assistant_page_memory_vector_downloading">正在下载嵌入模型 %d%%</string>
   <string name="assistant_page_memory_vector_ready">嵌入模型已就绪</string>
   <string name="assistant_page_memory_vector_failed">嵌入模型准备失败：%s</string>
+  <string name="assistant_page_memory_filler_words">陪衬词</string>
+  <string name="assistant_page_memory_filler_words_desc">写在这里的片段不再参与召回匹配。按两字片段比对，改完下一轮生效</string>
+  <string name="assistant_page_memory_filler_words_empty">还没有屏蔽任何词</string>
+  <string name="assistant_page_memory_filler_words_edit">管理</string>
+  <string name="assistant_page_memory_filler_words_hint">要屏蔽的词</string>
+  <string name="assistant_page_memory_filler_words_add">添加</string>
+  <string name="assistant_page_memory_filler_words_remove_hint">点词可以移除</string>
   <string name="assistant_page_regex_affecting_scopes">影响范围：</string>
   <string name="assistant_page_regex_desc">定义正则表达式模式，在发送/接收消息前对其进行转换</string>
   <string name="assistant_page_regex_find_regex">查找正则表达式</string>
@@ -1655,8 +1662,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="chat_message_recall_undo">撤销</string>
   <string name="chat_message_recall_failed">没删掉，稍后再试</string>
   <string name="chat_message_recall_empty">这里已经没有条目了</string>
-  <string name="chat_message_recall_trace_show">打分明细</string>
-  <string name="chat_message_recall_trace_hide">收起明细</string>
+  <string name="chat_message_recall_trace_summary">从 %1$d 条候选里选了 %2$d 条</string>
+  <string name="chat_message_recall_trace_cosine">语义 %1$s</string>
+  <string name="chat_message_recall_trace_hint">点命中的词可以加入陪衬词表，下一轮起不再参与匹配</string>
+  <string name="chat_message_recall_trace_muted">已屏蔽「%1$s」</string>
   <string name="chat_message_recall_trace_copy">复制</string>
   <string name="chat_message_recall_trace_copied">已复制</string>
   <string name="chat_message_usage_steps">%1$d 步</string>

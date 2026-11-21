@@ -61,6 +61,7 @@ class SettingsFieldsTest {
         assertEquals("LOW", stored["fast_model_reasoning_level"])
         assertEquals("""[{"id":"00000000-0000-0000-0000-000000000007","name":"tag"}]""", stored["assistant_tags"])
         assertEquals("""{"resultSize":3}""", stored["search_common"])
+        assertEquals("""["今天"]""", stored["recall_filler_words"])
     }
 
     @Test
@@ -172,6 +173,7 @@ private val SAMPLE = Settings(
     sponsorAlertDismissedAt = 7,
     recallEnabled = false,
     vectorRecallEnabled = true,
+    recallFillerWords = listOf("今天"),
 )
 
 private val STORED_KEYS = setOf(
@@ -231,4 +233,5 @@ private val STORED_KEYS = setOf(
     "sponsor_alert_dismissed_at",
     "recall_enabled",
     "vector_recall_enabled",
+    "recall_filler_words",
 )

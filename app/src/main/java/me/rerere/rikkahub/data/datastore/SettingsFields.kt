@@ -185,6 +185,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         // 短期召回
         plain(RECALL_ENABLED, Settings::recallEnabled) { copy(recallEnabled = it) },
         plain(VECTOR_RECALL_ENABLED, Settings::vectorRecallEnabled) { copy(vectorRecallEnabled = it) },
+        json(RECALL_FILLER_WORDS, Settings::recallFillerWords) { copy(recallFillerWords = it) },
     )
 }
 

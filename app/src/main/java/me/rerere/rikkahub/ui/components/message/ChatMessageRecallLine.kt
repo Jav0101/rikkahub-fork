@@ -1,17 +1,20 @@
 package me.rerere.rikkahub.ui.components.message
 
 import android.content.ClipData
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,9 +36,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import kotlinx.coroutines.launch
 import me.rerere.ai.ui.UIMessage
 import me.rerere.hugeicons.HugeIcons
@@ -43,9 +47,13 @@ import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.MemoryRecall
 import me.rerere.rikkahub.data.ai.RecallEntry
+import me.rerere.rikkahub.data.ai.RecallTrace
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.memoryId
+import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.ui.toast.ToastType
 import org.koin.compose.koinInject
 
 /**
@@ -67,6 +75,7 @@ fun ChatMessageRecallLine(
     val entries = remember(message.recallSnapshot) {
         MemoryRecall.decodeSnapshot(message.recallSnapshot)
     }
+    val trace = remember(message.recallTrace) { RecallTrace.decode(message.recallTrace) }
     var showSheet by remember { mutableStateOf(false) }
     // 删掉的状态挂在入口这一层，而不是面板里：面板关掉再打开时不能又冒出已经删过的条目，
     // 但快照本身不改——它记的是"当时召回了什么"，事后被删是另一回事
@@ -93,7 +102,7 @@ fun ChatMessageRecallLine(
         ChatMessageRecallSheet(
             memoryId = assistant.memoryId,
             remaining = remaining,
-            trace = message.recallTrace,
+            trace = trace,
             lastRemoval = lastRemoval,
             onRemove = { entry, lines -> lastRemoval = entry to lines },
             onRestore = { lastRemoval = null },
@@ -106,7 +115,7 @@ fun ChatMessageRecallLine(
 private fun ChatMessageRecallSheet(
     memoryId: String,
     remaining: SnapshotStateList<RecallEntry>,
-    trace: String?,
+    trace: RecallTrace?,
     lastRemoval: Pair<RecallEntry, List<String>>?,
     onRemove: (RecallEntry, List<String>) -> Unit,
     onRestore: () -> Unit,
@@ -232,66 +241,154 @@ private fun ChatMessageRecallSheet(
 }
 
 /**
- * 打分明细：默认折叠，展开后是等宽多行文本，可以整段复制。
+ * 打分明细：这一轮从多少条里挑的、每条被哪几个词勾出来、语义有多像。
  *
- * 放在条目列表上方而不是塞进每一条里——明细回答的是「这一轮怎么选出这三条的」，
- * 属于整轮的上下文，拆散了反而读不出因果。用等宽字体是为了让分数列能对上。
+ * 只留这两样，因为它们是仅有的两个能自己拧的旋钮：命中词对应陪衬词表，余弦对应底闸。
+ * 点一下命中词就把它拉黑，下一轮起不再参与匹配——踢误召比看懂公式有用。
  */
 @Composable
-private fun RecallTraceSection(trace: String?) {
-    if (trace.isNullOrBlank()) return
-    var expanded by remember(trace) { mutableStateOf(false) }
-    var copied by remember(trace) { mutableStateOf(false) }
+private fun RecallTraceSection(trace: RecallTrace?) {
+    if (trace == null) return
+    val settingsStore: SettingsStore = koinInject()
+    val toaster = LocalToaster.current
+    val resources = LocalResources.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    var copied by remember(trace) { mutableStateOf(false) }
+    // 刚点过的词当场变灰，不用等下一轮检索才看出效果
+    val blocked = remember(trace) { mutableStateListOf<String>() }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(
-                if (expanded) {
-                    R.string.chat_message_recall_trace_hide
-                } else {
-                    R.string.chat_message_recall_trace_show
-                }
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { expanded = !expanded }
-                .padding(vertical = 4.dp),
-        )
-        TextButton(
-            onClick = {
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("recall-trace", trace)))
-                    copied = true
-                }
-            },
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(
-                    if (copied) {
-                        R.string.chat_message_recall_trace_copied
-                    } else {
-                        R.string.chat_message_recall_trace_copy
-                    }
-                )
-            )
-        }
-    }
-    if (expanded) {
-        SelectionContainer {
-            Text(
-                text = trace,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                text = stringResource(
+                    R.string.chat_message_recall_trace_summary,
+                    trace.candidates,
+                    trace.entries.size,
+                ),
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
             )
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        clipboard.setClipEntry(
+                            ClipEntry(ClipData.newPlainText("recall-trace", clipboardText(trace)))
+                        )
+                        copied = true
+                    }
+                },
+            ) {
+                Text(
+                    stringResource(
+                        if (copied) {
+                            R.string.chat_message_recall_trace_copied
+                        } else {
+                            R.string.chat_message_recall_trace_copy
+                        }
+                    )
+                )
+            }
         }
+
+        trace.entries.forEach { entry ->
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = entry.date.substringAfter('-'),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = entry.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    entry.cosine?.let { cosine ->
+                        Text(
+                            text = stringResource(
+                                R.string.chat_message_recall_trace_cosine,
+                                formatCosine(cosine),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (entry.matched.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        entry.matched.forEach { word ->
+                            val muted = word in blocked
+                            Text(
+                                text = word,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (muted) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                                modifier = Modifier
+                                    .background(
+                                        color = if (muted) {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        },
+                                        shape = RoundedCornerShape(6.dp),
+                                    )
+                                    .clickable(enabled = !muted) {
+                                        scope.launch {
+                                            settingsStore.update { current ->
+                                                if (word in current.recallFillerWords) {
+                                                    current
+                                                } else {
+                                                    current.copy(
+                                                        recallFillerWords = current.recallFillerWords + word,
+                                                    )
+                                                }
+                                            }
+                                            blocked += word
+                                            toaster.show(
+                                                resources.getString(
+                                                    R.string.chat_message_recall_trace_muted,
+                                                    word,
+                                                ),
+                                                type = ToastType.Success,
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.chat_message_recall_trace_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
+
+/** 明细导出成纯文本，方便贴到别处对照 */
+private fun clipboardText(trace: RecallTrace): String = buildString {
+    append("从 ${trace.candidates} 条候选里选了 ${trace.entries.size} 条")
+    trace.entries.forEach { entry ->
+        append('\n').append(entry.date).append(' ').append(entry.text)
+        if (entry.matched.isNotEmpty()) {
+            append(" ｜ 命中 ").append(entry.matched.joinToString(" "))
+        }
+        entry.cosine?.let { append(" ｜ 语义 ").append(formatCosine(it)) }
+    }
+}
+
+private fun formatCosine(value: Double): String =
+    String.format(Locale.ROOT, "%.2f", value)

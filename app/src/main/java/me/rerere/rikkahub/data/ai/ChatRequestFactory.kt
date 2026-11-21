@@ -82,7 +82,7 @@ class ChatTurnContext(
     // 本轮按她最新发言从 /recall.md 检索出的短期条目；注入在上下文末尾，不进 system prompt 以免打爆缓存
     val recallEntries: List<RecallEntry>,
     // 这轮召回的打分明细：只给界面看，不参与请求组装
-    val recallDiagnostics: String? = null,
+    val recallTrace: RecallTrace? = null,
     val tools: List<Tool>,
 )
 
@@ -124,7 +124,14 @@ class ChatRequestFactory(
         // 条目和打分明细一起取回来，省得为了写明细分两次检索
         val recall = if (assistant.enableMemory && settings.recallEnabled) {
             val vector = if (settings.vectorRecallEnabled) recallVector else null
-            MemoryRecall.searchForConversation(memoryRepository, assistant.memoryId, conversation, vector)
+            MemoryRecall.searchForConversation(
+                repository = memoryRepository,
+                memoryId = assistant.memoryId,
+                conversation = conversation,
+                vector = vector,
+                // 她自己加进黑名单的片段：这些片段不再算命中
+                fillers = settings.recallFillerWords.toSet(),
+            )
         } else {
             RecallResult(emptyList())
         }
@@ -138,7 +145,7 @@ class ChatRequestFactory(
             workspaceCwd = conversation.workspaceCwd,
             memories = if (assistant.enableMemory) memoryRepository.getFiles(assistant.memoryId) else emptyList(),
             recallEntries = recall.entries,
-            recallDiagnostics = recall.diagnostics,
+            recallTrace = recall.trace,
             tools = chatToolFactory.createTools(
                 settings = settings,
                 assistant = assistant,

@@ -224,6 +224,13 @@ class AssistantDetailVM(
         }
     }
 
+    /** 陪衬词整表替换：加词、删词都走这里，顺序按用户加的先后保留 */
+    fun setRecallFillerWords(words: List<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.update { it.copy(recallFillerWords = words) }
+        }
+    }
+
     fun deleteMemory(memory: MemoryFile) {
         viewModelScope.launch {
             memoryRepository.deleteFile(memoryIdOf(assistant.value), memory.path)

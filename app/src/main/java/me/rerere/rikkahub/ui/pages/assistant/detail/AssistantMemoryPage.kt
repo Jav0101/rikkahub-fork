@@ -9,10 +9,14 @@ import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Settings03
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -41,7 +46,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -167,10 +174,12 @@ fun AssistantMemoryPage(id: String) {
                         assistant = assistant,
                         recallEnabled = settings.recallEnabled,
                         vectorRecallEnabled = settings.vectorRecallEnabled,
+                        fillerWords = settings.recallFillerWords,
                         embedderState = embedderState,
                         onUpdateAssistant = { vm.update(it) },
                         onRecallChange = { vm.setRecallEnabled(it) },
                         onVectorRecallChange = { vm.setVectorRecall(it) },
+                        onFillerWordsChange = { vm.setRecallFillerWords(it) },
                     )
                 }
             }
@@ -183,13 +192,25 @@ private fun MemorySettingsTab(
     assistant: Assistant,
     recallEnabled: Boolean,
     vectorRecallEnabled: Boolean,
+    fillerWords: List<String>,
     embedderState: OnnxEmbedder.State,
     onUpdateAssistant: (Assistant) -> Unit,
     onRecallChange: (Boolean) -> Unit,
     onVectorRecallChange: (Boolean) -> Unit,
+    onFillerWordsChange: (List<String>) -> Unit,
 ) {
     var showTimeReminderIntervalDialog by remember(assistant.id) { mutableStateOf(false) }
     var timeReminderIntervalInput by remember(assistant.id) { mutableStateOf("") }
+    var showFillerWordsDialog by remember { mutableStateOf(false) }
+
+    if (showFillerWordsDialog) {
+        FillerWordsDialog(
+            words = fillerWords,
+            onAdd = { word -> onFillerWordsChange(fillerWords + word) },
+            onRemove = { word -> onFillerWordsChange(fillerWords - word) },
+            onDismissRequest = { showFillerWordsDialog = false },
+        )
+    }
 
     if (showTimeReminderIntervalDialog) {
         val interval = timeReminderIntervalInput.toIntOrNull()?.takeIf { it > 0 }
@@ -315,6 +336,24 @@ private fun MemorySettingsTab(
                     supportingContent = { Text(vectorRecallStatusText(vectorRecallEnabled, embedderState)) },
                     headlineContent = { Text(stringResource(R.string.assistant_page_memory_vector)) },
                 )
+                // 陪衬词：命中的片段不再参与匹配，用来踢掉误召里那个碍事的词。
+                // 平时在消息下方的召回明细里点词就能加，这里负责看清单和删
+                formItem(
+                    headlineContent = { Text(stringResource(R.string.assistant_page_memory_filler_words)) },
+                    supportingContent = {
+                        Text(
+                            if (fillerWords.isEmpty()) {
+                                stringResource(R.string.assistant_page_memory_filler_words_empty)
+                            } else {
+                                fillerWords.joinToString(" · ")
+                            }
+                        )
+                    },
+                ) {
+                    TextButton(onClick = { showFillerWordsDialog = true }) {
+                        Text(stringResource(R.string.assistant_page_memory_filler_words_edit))
+                    }
+                }
             }
         }
 
@@ -695,3 +734,89 @@ private fun relativeTimeOf(time: Long): String = DateUtils.getRelativeTimeSpanSt
     DateUtils.MINUTE_IN_MILLIS,
     DateUtils.FORMAT_ABBREV_MONTH,
 ).toString()
+
+/**
+ * 陪衬词清单：加一个、删一个。
+ *
+ * 平时在消息下方的召回明细里点词就能加，这里负责看全部和清理——
+ * 加错了得有地方能删，否则那个词会一直吃掉召回率。
+ */
+@Composable
+private fun FillerWordsDialog(
+    words: List<String>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    var input by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(stringResource(R.string.assistant_page_memory_filler_words)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.assistant_page_memory_filler_words_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text(stringResource(R.string.assistant_page_memory_filler_words_hint)) },
+                    )
+                    TextButton(
+                        enabled = input.isNotBlank(),
+                        onClick = {
+                            val word = input.trim().lowercase()
+                            if (word.isNotEmpty() && word !in words) onAdd(word)
+                            input = ""
+                        },
+                    ) {
+                        Text(stringResource(R.string.assistant_page_memory_filler_words_add))
+                    }
+                }
+                if (words.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.assistant_page_memory_filler_words_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        words.forEach { word ->
+                            Text(
+                                text = word,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .background(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(6.dp),
+                                    )
+                                    .clickable { onRemove(word) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.assistant_page_memory_filler_words_remove_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(stringResource(R.string.confirm))
+            }
+        },
+    )
+}

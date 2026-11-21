@@ -94,6 +94,13 @@ data class Settings(
     val recallEnabled: Boolean = true,
     // /recall.md 短期召回的向量检索开关：打开后嵌入模型与词表会在首次使用时下载到 filesDir
     val vectorRecallEnabled: Boolean = false,
+    /**
+     * 召回陪衬词：命中这些片段的钩子不再参与匹配。
+     *
+     * 切词是两字一滑，所以存的是**片段**而不是完整词——加"今天"会连带屏蔽所有含这两个字的组合。
+     * 下一次检索才生效，已经召回的条目不受影响。英语按小写存。
+     */
+    val recallFillerWords: List<String> = emptyList(),
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储

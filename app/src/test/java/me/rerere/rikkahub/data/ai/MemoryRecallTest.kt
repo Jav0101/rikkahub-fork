@@ -459,7 +459,7 @@ class MemoryRecallTest {
     }
 
     @Test
-    fun `明细列出入选和落选的分数构成`() {
+    fun `明细记下选中的条目和命中的词`() {
         val entries = listOf(
             e("2026-10-19", "用户喜欢喝拿铁咖啡"),
             e("2026-10-18", "用户在学吉他"),
@@ -471,36 +471,39 @@ class MemoryRecallTest {
 
         // 结果本身不能因为多记明细而改变
         assertEquals(listOf("2026-10-19", "2026-10-17"), result.entries.map { it.date.toString() })
-        val trace = result.diagnostics!!
-        assertTrue(trace, trace.contains("候选 4 条"))
-        assertTrue(trace, trace.contains("词法 2"))
-        assertTrue(trace, trace.contains("入选"))
-        // 命中的钩子要写出来，调陪衬词表时才知道是哪几个词把人拉进来的
-        assertTrue(trace, trace.contains("拿铁"))
-        assertTrue(trace, trace.contains("RRF"))
+        val trace = result.trace!!
+        assertEquals(4, trace.candidates)
+        assertEquals(2, trace.entries.size)
+        // 命中词必须写出来：误召时靠它决定屏蔽哪个
+        assertTrue(trace.entries.first().matched.toString(), trace.entries.first().matched.contains("拿铁"))
+        // 没有向量时余弦留空，不能填 0——0 会被读成"很像"
+        assertNull(trace.entries.first().cosine)
     }
 
     @Test
-    fun `明细标明被余弦底闸拦下的条目`() {
-        val entries = listOf(e("2026-10-19", "用户喜欢喝拿铁咖啡"))
+    fun `陪衬词把命中的片段挡在外面`() {
+        val entries = listOf(
+            e("2026-10-19", "用户喜欢喝拿铁咖啡"),
+            e("2026-10-17", "用户聊过咖啡拉花教程"),
+        )
 
         val result = MemoryRecall.searchWithDiagnostics(
             entries = entries,
             query = "还想喝拿铁咖啡",
             today = today,
-            cosines = doubleArrayOf(0.3),
+            cosines = null,
+            fillers = setOf("咖啡"),
         )
 
-        assertTrue(result.entries.isEmpty())
-        val trace = result.diagnostics!!
-        assertTrue(trace, trace.contains("底闸"))
-        assertTrue(trace, trace.contains("0.30"))
+        // 屏蔽"咖啡"之后，拉花那条一个钩子都中不了，只剩喝拿铁这条
+        assertEquals(listOf("2026-10-19"), result.entries.map { it.date.toString() })
+        assertTrue(result.trace!!.entries.first().matched.none { it == "咖啡" })
     }
 
     @Test
     fun `一条候选都没有时不写明细`() {
         val result = MemoryRecall.searchWithDiagnostics(emptyList(), "拿铁咖啡", today, cosines = null)
         assertTrue(result.entries.isEmpty())
-        assertNull(result.diagnostics)
+        assertNull(result.trace)
     }
 }

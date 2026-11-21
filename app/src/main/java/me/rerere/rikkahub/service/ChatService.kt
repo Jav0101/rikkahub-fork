@@ -772,8 +772,8 @@ class ChatService(
             val recallSnapshot = turn.recallEntries
                 .takeIf { it.isNotEmpty() }
                 ?.let { MemoryRecall.encodeSnapshot(it) }
-            // 明细和条目同源，一起挂到消息上：事后要问"为什么是这几条"时才有东西可看
-            val recallTrace = turn.recallDiagnostics
+            // 明细和条目同源，一起挂到消息上：事后要问"这条是被哪个词勾出来的"时才有东西可看
+            val recallTrace = turn.recallTrace?.encode()
 
             var finishReason: AgentFinishReason? = null
             // 循环里每轮都会重新取，这里记下最后一轮的节点，出了循环还要用它定位刚写完的回复

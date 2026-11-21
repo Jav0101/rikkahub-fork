@@ -193,6 +193,8 @@ class SettingsStore internal constructor(
         // 短期召回
         val RECALL_ENABLED = booleanPreferencesKey("recall_enabled")
         val VECTOR_RECALL_ENABLED = booleanPreferencesKey("vector_recall_enabled")
+        // 陪衬词是列表，存成 JSON 字符串
+        val RECALL_FILLER_WORDS = stringPreferencesKey("recall_filler_words")
 
         // Uses the same DataStore singleton without starting settings flows or requiring Koin.
         internal suspend fun restoreBeforeInitialization(context: Context, settings: Settings, launchCount: Int) {
