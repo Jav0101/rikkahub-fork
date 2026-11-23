@@ -61,6 +61,24 @@ class ScheduledMessagePromptTest {
     }
 
     @Test
+    fun `说不说交给模型自己判断，不给任何时机上的限制`() {
+        val text = buildScheduledMessageInstruction(
+            now = now,
+            note = "问一句结果",
+            context = "",
+            minutesSinceUserMessage = 5,
+            minutesSinceAssistantMessage = 2,
+        )
+
+        assertTrue(text.contains("要不要现在说，你自己判断"))
+        // 旧措辞是命令式的，模型基本不会用它那条退路
+        assertFalse(text.contains("照着纸条说"))
+        // 只给事实（隔了多久），不写"刚说过话就别发"这类倾向
+        assertTrue(text.contains("距你最后一次发言"))
+        assertFalse(text.contains("刚说过"))
+    }
+
+    @Test
     fun `不提纸条这回事`() {
         val text = buildScheduledMessageInstruction(
             now = now,

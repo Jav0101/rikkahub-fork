@@ -23,6 +23,7 @@ internal fun buildProactiveInstruction(
     minutesSinceAssistantMessage: Long?,
     usage: ProactiveUsage? = null,
     weather: String? = null,
+    upcomingNote: UpcomingNote? = null,
 ): String = buildString {
     append("[自动触发] 现在 ")
     append(now.format(CLOCK_FORMAT))
@@ -56,6 +57,14 @@ internal fun buildProactiveInstruction(
         append("天气 ")
         append(weather.trim())
         appendLine()
+    }
+    // 稍后有纸条：只陈述事实，要不要现在开口交给模型自己判断，这里不写任何倾向
+    if (upcomingNote != null) {
+        append("【稍后有约定】约 ")
+        append(durationText(upcomingNote.minutesUntil))
+        append("后，还有一条你之前约好的消息要发出去：")
+        append(upcomingNote.text.trim().trimEnd('。', '.'))
+        appendLine("。")
     }
     appendLine()
     appendLine("你可以开口，也可以不开口。")
@@ -98,11 +107,20 @@ internal fun buildProactiveSnapshot(usage: ProactiveUsage?, weather: String?): S
 }
 
 /**
+ * 稍后会到点的一张纸条：只带正文和还剩几分钟。
+ *
+ * 给主动消息当参照，不是去限制它——只把事实摆出来，说还是不说由模型自己判断。
+ */
+internal data class UpcomingNote(
+    val text: String,
+    val minutesUntil: Long,
+)
+
+/**
  * 定时纸条的指令：到点被唤醒，手上只有当初写给自己的那张纸条。
  *
- * 和随机触发最大的不同是"为什么现在开口"已经由纸条回答了，所以这里不复述间隔、
- * 不摆出"你可以开口也可以不开口"的选择——它当初已经决定要开口了。留一条 [PASS] 的退路，
- * 是因为隔了半天事情可能已经不需要提了，硬说一句反而奇怪。
+ * 说不说交给模型自己判断，和随机触发一样——纸条只是"当初想在这个点说这件事"，
+ * 隔了一阵之后它可能已经不合适了，硬说一句反而奇怪。
  *
  * 便签的正文和前因分开给，模型才知道哪句是"要说的"、哪句是"背景"。
  */
@@ -136,9 +154,10 @@ internal fun buildScheduledMessageInstruction(
         appendLine("。")
     }
     appendLine()
-    appendLine("- 照着纸条说，一到两句，不要铺垫")
+    appendLine("要不要现在说，你自己判断。")
+    appendLine("- 要说就一到两句，不要铺垫")
     appendLine("- 不要说这是定时消息，也不要提纸条这回事")
-    appendLine("- 这事已经没必要说了就只回 [PASS]")
+    appendLine("- 不说就只回 [PASS]")
     appendLine()
     append("不要调用任何工具。")
 }

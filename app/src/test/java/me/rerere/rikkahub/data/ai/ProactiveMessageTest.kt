@@ -11,6 +11,7 @@ import kotlinx.datetime.toLocalDateTime
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.prompts.UpcomingNote
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
 import me.rerere.rikkahub.data.ai.prompts.proactiveText
 import me.rerere.rikkahub.data.ai.prompts.trimForProactive
@@ -254,6 +255,36 @@ class ProactiveMessageTest {
         assertFalse(text.contains("距对方"))
         assertFalse(text.contains("距你"))
         assertTrue(text.length < 200)
+    }
+
+    @Test
+    fun `稍后有纸条时只陈述事实，不给任何倾向`() {
+        val text = buildProactiveInstruction(
+            now = ZonedDateTime.of(2026, 10, 31, 19, 50, 0, 0, ZoneId.of("Asia/Shanghai")),
+            minutesSinceUserMessage = 47,
+            minutesSinceAssistantMessage = 133,
+            upcomingNote = UpcomingNote("提醒她吃药", minutesUntil = 25),
+        )
+
+        assertTrue(text.contains("【稍后有约定】"))
+        assertTrue(text.contains("25 分钟后"))
+        assertTrue(text.contains("提醒她吃药"))
+        // 说不说由模型自己判断：不写"会像连发两条"、不写"不要提前说掉"、也不额外加一条 PASS 指引
+        assertFalse(text.contains("连发"))
+        assertFalse(text.contains("提前"))
+        assertEquals(1, Regex("\\[PASS]").findAll(text).count())
+    }
+
+    @Test
+    fun `没有待发纸条时提示词里不出现这一段`() {
+        val text = buildProactiveInstruction(
+            now = ZonedDateTime.of(2026, 10, 31, 19, 50, 0, 0, ZoneId.of("Asia/Shanghai")),
+            minutesSinceUserMessage = 47,
+            minutesSinceAssistantMessage = 133,
+        )
+
+        assertFalse(text.contains("稍后有约定"))
+        assertFalse(text.contains("之前约好的消息"))
     }
 
     // ---- 配置 ----

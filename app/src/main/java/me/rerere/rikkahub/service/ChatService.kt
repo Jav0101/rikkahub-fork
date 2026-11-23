@@ -74,6 +74,7 @@ import me.rerere.rikkahub.data.ai.weatherGateAfterSend
 import me.rerere.rikkahub.data.ai.weatherGateAllows
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
+import me.rerere.rikkahub.data.ai.prompts.UpcomingNote
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveSnapshot
@@ -1306,6 +1307,8 @@ class ChatService(
         if (memoryConsolidationScheduler.isRunning(assistant.memoryId)) return false
 
         val conversationId = findProactiveTarget(assistantId) ?: return false
+        // 稍后有纸条就把这件事原样告诉模型：说不说由它判断，这里不做拦截
+        val upcomingNote = upcomingScheduledNote(assistant)
         return try {
             withLoadedSession(conversationId, createIfMissing = false) { session ->
                 ensureInitialized(session)
@@ -1355,6 +1358,7 @@ class ChatService(
                         ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
                     usage = usage,
                     weather = weather,
+                    upcomingNote = upcomingNote,
                 )
 
                 val startedAt = TimeSource.Monotonic.markNow()
@@ -1592,6 +1596,23 @@ class ChatService(
     private suspend fun discardScheduledMessage(message: ScheduledMessage) {
         scheduledMessageScheduler.cancel(message.id)
         scheduledMessageStore.remove(message.id)
+    }
+
+    /**
+     * 窗口内即将到点的一张纸条，用来告诉模型"稍后还有一条要说"。
+     *
+     * 窗口取主动消息间隔的下限：下一次主动消息最早也要等这么久，落在这个区间里的纸条
+     * 必然夹在两次主动消息之间，提前说一声才有意义。更远的纸条不提——那时这条消息
+     * 早就不是"连发"了，说了反而白白让它闭嘴。
+     */
+    private suspend fun upcomingScheduledNote(assistant: Assistant): UpcomingNote? {
+        val nowMs = System.currentTimeMillis()
+        val windowMs = assistant.proactiveIntervalMinutes.coerceAtLeast(1) * 60_000L
+        return scheduledMessageStore.ofMemory(assistant.memoryId)
+            .asSequence()
+            .filter { it.dueAtMs > nowMs && it.dueAtMs - nowMs <= windowMs }
+            .minByOrNull { it.dueAtMs }
+            ?.let { UpcomingNote(it.note.trim(), (it.dueAtMs - nowMs) / 60_000L) }
     }
 
     /** 目标对话：这个助手下最后一条非主动消息最新的那个。三天没说过话的不发 */
