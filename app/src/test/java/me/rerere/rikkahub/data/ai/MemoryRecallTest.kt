@@ -78,7 +78,7 @@ class MemoryRecallTest {
     @Test
     fun `窗口外条目不参与检索`() {
         val entries = listOf(
-            e("2026-09-28", "用户喜欢喝拿铁咖啡"), // 早于 21 天保留窗口
+            e("2026-09-21", "用户喜欢喝拿铁咖啡"), // 早于 28 天保留窗口
         )
         val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, cosines = null)
         assertTrue(out.isEmpty())
@@ -435,14 +435,14 @@ class MemoryRecallTest {
         val content = """
             - (2026-10-20) 今天去了医院
             - (2026-10-19) 昨天在改简历
-            - (2026-09-28) 上个月聊过搬家
+            - (2026-09-21) 上个月聊过搬家
             - 这行不是条目
         """.trimIndent()
 
         val window = MemoryRecall.window(content, today)
 
         assertEquals(2, window.count)
-        assertEquals(21L, window.keepDays)
+        assertEquals(28L, window.keepDays)
         assertEquals(280, window.maxEntries)
     }
 

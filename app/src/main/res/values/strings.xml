@@ -110,11 +110,11 @@
   <string name="assistant_page_memory_vector_downloading">Downloading embedding model %d%%</string>
   <string name="assistant_page_memory_vector_ready">Embedding model ready</string>
   <string name="assistant_page_memory_vector_failed">Failed to prepare embedding model: %s</string>
-  <string name="assistant_page_memory_filler_words">Muted terms</string>
-  <string name="assistant_page_memory_filler_words_desc">A fragment listed here no longer counts toward recall. Terms are compared as two-character fragments, and changes apply from the next turn</string>
-  <string name="assistant_page_memory_filler_words_empty">Nothing muted yet</string>
+  <string name="assistant_page_memory_filler_words">Ignored terms</string>
+  <string name="assistant_page_memory_filler_words_desc">Words listed here are skipped during recall. Compared as two-character fragments; changes apply from the next turn</string>
+  <string name="assistant_page_memory_filler_words_empty">Nothing here yet</string>
   <string name="assistant_page_memory_filler_words_edit">Manage</string>
-  <string name="assistant_page_memory_filler_words_hint">Term to mute</string>
+  <string name="assistant_page_memory_filler_words_hint">Term to ignore</string>
   <string name="assistant_page_memory_filler_words_add">Add</string>
   <string name="assistant_page_memory_filler_words_remove_hint">Tap a term to remove it</string>
   <string name="assistant_page_regex_affecting_scopes">Affecting Scopes:</string>
@@ -1657,18 +1657,14 @@
   <string name="chat_message_usage_title">Usage</string>
   <string name="chat_message_recall_entry">Recalled %1$d</string>
   <string name="chat_message_recall_title">Recalled this turn</string>
-  <string name="chat_message_recall_hint">These were pulled from the short-term memory store for this turn. Removing one deletes it from the store, so it will not be recalled again.</string>
+  <string name="chat_message_recall_hint">Tap a matched term to ignore it from now on; tap the bin to delete the whole entry from the store.</string>
   <string name="chat_message_recall_delete">Don\'t recall again</string>
   <string name="chat_message_recall_deleted">Deleted</string>
   <string name="chat_message_recall_undo">Undo</string>
   <string name="chat_message_recall_failed">Couldn\'t delete, try again</string>
   <string name="chat_message_recall_empty">Nothing left here</string>
-  <string name="chat_message_recall_trace_summary">Picked %2$d of %1$d candidates</string>
   <string name="chat_message_recall_trace_cosine">Similarity %1$s</string>
-  <string name="chat_message_recall_trace_hint">Tap a matched term to stop using it for recall from the next turn on</string>
-  <string name="chat_message_recall_trace_muted">Muted \'%1$s\'</string>
-  <string name="chat_message_recall_trace_copy">Copy</string>
-  <string name="chat_message_recall_trace_copied">Copied</string>
+  <string name="chat_message_recall_trace_muted">Ignoring \'%1$s\'</string>
   <string name="chat_message_usage_steps">%1$d steps</string>
   <string name="chat_message_usage_context_short">%1$s ctx</string>  <string name="chat_message_usage_cached_short">(%1$s cached)</string>
   <string name="chat_message_usage_context">Context</string>

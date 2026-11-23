@@ -110,11 +110,11 @@
   <string name="assistant_page_memory_vector_downloading">正在下載嵌入模型 %d%%</string>
   <string name="assistant_page_memory_vector_ready">嵌入模型已就緒</string>
   <string name="assistant_page_memory_vector_failed">嵌入模型準備失敗：%s</string>
-  <string name="assistant_page_memory_filler_words">陪襯詞</string>
-  <string name="assistant_page_memory_filler_words_desc">寫在這裡的片段不再參與召回比對。以兩字片段比對，改完下一輪生效</string>
-  <string name="assistant_page_memory_filler_words_empty">還沒有封鎖任何詞</string>
+  <string name="assistant_page_memory_filler_words">忽略詞</string>
+  <string name="assistant_page_memory_filler_words_desc">寫在這裡的詞，召回時直接跳過。以兩字片段比對，改完下一輪生效</string>
+  <string name="assistant_page_memory_filler_words_empty">還沒有加入任何詞</string>
   <string name="assistant_page_memory_filler_words_edit">管理</string>
-  <string name="assistant_page_memory_filler_words_hint">要封鎖的詞</string>
+  <string name="assistant_page_memory_filler_words_hint">要忽略的詞</string>
   <string name="assistant_page_memory_filler_words_add">新增</string>
   <string name="assistant_page_memory_filler_words_remove_hint">點詞可以移除</string>
   <string name="assistant_page_regex_affecting_scopes">影響範圍：</string>

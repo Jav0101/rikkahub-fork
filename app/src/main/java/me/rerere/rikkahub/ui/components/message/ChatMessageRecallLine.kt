@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.ui.components.message
 
-import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,8 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -57,7 +54,7 @@ import me.rerere.ui.toast.ToastType
 import org.koin.compose.koinInject
 
 /**
- * 消息下方的「召回 N」入口：点开是本轮召回的记忆，可以逐条删。
+ * 消息下方的「召回 N」入口：点开是本轮召回的记忆，可以逐条删、逐个忽略命中词。
  *
  * 召回结果只存在于生成那一刻的请求里，说完就没了。这条消息上留了快照
  * （[UIMessage.recallSnapshot]），才能在事后指认"刚才不该想起这条"。
@@ -77,19 +74,24 @@ fun ChatMessageRecallLine(
     }
     val trace = remember(message.recallTrace) { RecallTrace.decode(message.recallTrace) }
     var showSheet by remember { mutableStateOf(false) }
+    // 正文以快照为准（完整），命中词和语义分从明细按位置取（明细里的正文是截断的）
+    val items = remember(trace, entries) { merge(trace, entries) }
     // 删掉的状态挂在入口这一层，而不是面板里：面板关掉再打开时不能又冒出已经删过的条目，
     // 但快照本身不改——它记的是"当时召回了什么"，事后被删是另一回事
     val remaining = remember(message.id) {
-        mutableStateListOf<RecallEntry>().apply { addAll(entries) }
+        mutableStateListOf<RecallItem>().apply { addAll(items) }
     }
-    var lastRemoval by remember(message.id) { mutableStateOf<Pair<RecallEntry, List<String>>?>(null) }
+    var lastRemoval by remember(message.id) { mutableStateOf<Pair<RecallItem, List<String>>?>(null) }
 
     // 没有助手就不知道该删哪个库（全局共享还是助手隔离），宁可不显示也不要删错地方。
     // 没有快照的老消息同样不显示入口。判断放在 remember 之后，重组时槽位对得上
     if (entries.isEmpty() || assistant == null) return
 
+    // 没有明细的老消息面板里是空的（也就删不了），入口仍按当时召回的数量显示
+    val shownCount = if (items.isEmpty()) entries.size else remaining.size
+
     Text(
-        text = stringResource(R.string.chat_message_recall_entry, remaining.size),
+        text = stringResource(R.string.chat_message_recall_entry, shownCount),
         style = MaterialTheme.typography.labelSmall,
         color = color,
         modifier = modifier
@@ -102,11 +104,37 @@ fun ChatMessageRecallLine(
         ChatMessageRecallSheet(
             memoryId = assistant.memoryId,
             remaining = remaining,
-            trace = trace,
             lastRemoval = lastRemoval,
-            onRemove = { entry, lines -> lastRemoval = entry to lines },
+            onRemove = { item, lines -> lastRemoval = item to lines },
             onRestore = { lastRemoval = null },
             onDismissRequest = { showSheet = false },
+        )
+    }
+}
+
+/**
+ * 面板里展示的一条：正文来自快照（完整、可用来删），命中词和语义分来自明细。
+ *
+ * 明细里的正文是截断过的，只能用来对位，不能拿来删——删是按正文精确匹配的。
+ */
+private data class RecallItem(
+    val entry: RecallEntry,
+    val matched: List<String>,
+    val cosine: Double?,
+)
+
+/**
+ * 把两份数据按位置对齐。两边的条目都来自同一次召回的同一个列表，
+ * 顺序和条数一致；万一对不上（老版本留下的数据），宁可不显示命中词也不要显示到别的条目头上。
+ */
+private fun merge(trace: RecallTrace?, entries: List<RecallEntry>): List<RecallItem> {
+    if (trace == null) return emptyList()
+    return entries.mapIndexed { index, entry ->
+        val detail = trace.entries.getOrNull(index)?.takeIf { it.date == entry.date.toString() }
+        RecallItem(
+            entry = entry,
+            matched = detail?.matched.orEmpty(),
+            cosine = detail?.cosine,
         )
     }
 }
@@ -114,17 +142,21 @@ fun ChatMessageRecallLine(
 @Composable
 private fun ChatMessageRecallSheet(
     memoryId: String,
-    remaining: SnapshotStateList<RecallEntry>,
-    trace: RecallTrace?,
-    lastRemoval: Pair<RecallEntry, List<String>>?,
-    onRemove: (RecallEntry, List<String>) -> Unit,
+    remaining: SnapshotStateList<RecallItem>,
+    lastRemoval: Pair<RecallItem, List<String>>?,
+    onRemove: (RecallItem, List<String>) -> Unit,
     onRestore: () -> Unit,
     onDismissRequest: () -> Unit,
 ) {
     val repository: MemoryRepository = koinInject()
+    val settingsStore: SettingsStore = koinInject()
+    val toaster = LocalToaster.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // 刚点过的词当场变灰，不用等下一轮检索才看出效果
+    val blocked = remember { mutableStateListOf<String>() }
 
     ModalBottomSheet(onDismissRequest = onDismissRequest) {
         Column(
@@ -134,7 +166,7 @@ private fun ChatMessageRecallSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
                 text = stringResource(R.string.chat_message_recall_title),
@@ -145,7 +177,6 @@ private fun ChatMessageRecallSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            RecallTraceSection(trace = trace)
             if (remaining.isEmpty()) {
                 Text(
                     text = stringResource(R.string.chat_message_recall_empty),
@@ -153,22 +184,92 @@ private fun ChatMessageRecallSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            remaining.forEach { entry ->
+            remaining.forEach { item ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = entry.date.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = entry.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row {
+                            Text(
+                                text = item.entry.date.toString().substringAfter('-'),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 3.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = item.entry.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            item.cosine?.let { cosine ->
+                                Text(
+                                    text = stringResource(
+                                        R.string.chat_message_recall_trace_cosine,
+                                        formatCosine(cosine),
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            FlowRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                item.matched.forEach { word ->
+                                    val muted = word in blocked
+                                    Text(
+                                        text = word,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (muted) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        modifier = Modifier
+                                            .background(
+                                                color = if (muted) {
+                                                    MaterialTheme.colorScheme.surfaceVariant
+                                                } else {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                },
+                                                shape = RoundedCornerShape(6.dp),
+                                            )
+                                            .clickable(enabled = !muted) {
+                                                scope.launch {
+                                                    settingsStore.update { current ->
+                                                        if (word in current.recallFillerWords) {
+                                                            current
+                                                        } else {
+                                                            current.copy(
+                                                                recallFillerWords = current.recallFillerWords + word,
+                                                            )
+                                                        }
+                                                    }
+                                                    blocked += word
+                                                    toaster.show(
+                                                        resources.getString(
+                                                            R.string.chat_message_recall_trace_muted,
+                                                            word,
+                                                        ),
+                                                        type = ToastType.Success,
+                                                    )
+                                                }
+                                            }
+                                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                     IconButton(
                         onClick = {
@@ -178,7 +279,7 @@ private fun ChatMessageRecallSheet(
                                 val lines = MemoryRecall.removeEntries(
                                     repository = repository,
                                     memoryId = memoryId,
-                                    texts = setOf(entry.text),
+                                    texts = setOf(item.entry.text),
                                 )
                                 busy = false
                                 if (lines.isEmpty()) {
@@ -186,8 +287,8 @@ private fun ChatMessageRecallSheet(
                                     failed = true
                                 } else {
                                     failed = false
-                                    remaining.remove(entry)
-                                    onRemove(entry, lines)
+                                    remaining.remove(item)
+                                    onRemove(item, lines)
                                 }
                             }
                         },
@@ -202,7 +303,7 @@ private fun ChatMessageRecallSheet(
                     }
                 }
             }
-            lastRemoval?.let { (entry, lines) ->
+            lastRemoval?.let { (item, lines) ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -220,7 +321,7 @@ private fun ChatMessageRecallSheet(
                             scope.launch {
                                 MemoryRecall.restoreEntries(repository, memoryId, lines)
                                 busy = false
-                                remaining.add(0, entry)
+                                remaining.add(0, item)
                                 onRestore()
                             }
                         },
@@ -237,156 +338,6 @@ private fun ChatMessageRecallSheet(
                 )
             }
         }
-    }
-}
-
-/**
- * 打分明细：这一轮从多少条里挑的、每条被哪几个词勾出来、语义有多像。
- *
- * 只留这两样，因为它们是仅有的两个能自己拧的旋钮：命中词对应陪衬词表，余弦对应底闸。
- * 点一下命中词就把它拉黑，下一轮起不再参与匹配——踢误召比看懂公式有用。
- */
-@Composable
-private fun RecallTraceSection(trace: RecallTrace?) {
-    if (trace == null) return
-    val settingsStore: SettingsStore = koinInject()
-    val toaster = LocalToaster.current
-    val resources = LocalResources.current
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    var copied by remember(trace) { mutableStateOf(false) }
-    // 刚点过的词当场变灰，不用等下一轮检索才看出效果
-    val blocked = remember(trace) { mutableStateListOf<String>() }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(
-                    R.string.chat_message_recall_trace_summary,
-                    trace.candidates,
-                    trace.entries.size,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                onClick = {
-                    scope.launch {
-                        clipboard.setClipEntry(
-                            ClipEntry(ClipData.newPlainText("recall-trace", clipboardText(trace)))
-                        )
-                        copied = true
-                    }
-                },
-            ) {
-                Text(
-                    stringResource(
-                        if (copied) {
-                            R.string.chat_message_recall_trace_copied
-                        } else {
-                            R.string.chat_message_recall_trace_copy
-                        }
-                    )
-                )
-            }
-        }
-
-        trace.entries.forEach { entry ->
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = entry.date.substringAfter('-'),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = entry.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    entry.cosine?.let { cosine ->
-                        Text(
-                            text = stringResource(
-                                R.string.chat_message_recall_trace_cosine,
-                                formatCosine(cosine),
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (entry.matched.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        entry.matched.forEach { word ->
-                            val muted = word in blocked
-                            Text(
-                                text = word,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (muted) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                },
-                                modifier = Modifier
-                                    .background(
-                                        color = if (muted) {
-                                            MaterialTheme.colorScheme.surfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        },
-                                        shape = RoundedCornerShape(6.dp),
-                                    )
-                                    .clickable(enabled = !muted) {
-                                        scope.launch {
-                                            settingsStore.update { current ->
-                                                if (word in current.recallFillerWords) {
-                                                    current
-                                                } else {
-                                                    current.copy(
-                                                        recallFillerWords = current.recallFillerWords + word,
-                                                    )
-                                                }
-                                            }
-                                            blocked += word
-                                            toaster.show(
-                                                resources.getString(
-                                                    R.string.chat_message_recall_trace_muted,
-                                                    word,
-                                                ),
-                                                type = ToastType.Success,
-                                            )
-                                        }
-                                    }
-                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Text(
-            text = stringResource(R.string.chat_message_recall_trace_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** 明细导出成纯文本，方便贴到别处对照 */
-private fun clipboardText(trace: RecallTrace): String = buildString {
-    append("从 ${trace.candidates} 条候选里选了 ${trace.entries.size} 条")
-    trace.entries.forEach { entry ->
-        append('\n').append(entry.date).append(' ').append(entry.text)
-        if (entry.matched.isNotEmpty()) {
-            append(" ｜ 命中 ").append(entry.matched.joinToString(" "))
-        }
-        entry.cosine?.let { append(" ｜ 语义 ").append(formatCosine(it)) }
     }
 }
 
