@@ -208,28 +208,56 @@ class MemoryConsolidator(
         val modelAssistant = units.firstOrNull()?.conversations?.firstOrNull()?.id
             ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             ?.let { conversationRepo.getConversationById(it) }
-        val (model, reasoningLevel) = settings.consolidationModel(modelAssistant, assistants.first())
+        val (model, configuredLevel) = settings.consolidationModel(modelAssistant, assistants.first())
             ?: error("No model available")
         val providerSetting = model.findProvider(settings.providers) ?: error("Provider not found")
+        // 之前撞过「这个模型没有这一档」的话，直接用记下的档位，不再重复发一次注定被拒的请求
+        val effortKey = UnsupportedEffortCache.key(
+            providerId = providerSetting.id.toString(),
+            modelId = model.modelId,
+            level = configuredLevel,
+        )
+        var reasoningLevel = UnsupportedEffortCache.fallbackFor(effortKey) ?: configuredLevel
         val fallbackPrompt = buildMemoryConsolidationPrompt(fullReview, assistants.first().personaOrNull())
 
         val blocksByPath = pending.associateBy { it.path }
         val progress = BlockProgress(units.groupBy { it.blockPath }.mapValues { it.value.size })
 
         val touched = mutableListOf<String>()
-        if (units.isEmpty()) {
-            // 纯清理：不消化任何块，只让模型过一遍记忆库
-            touched += runUnit(
+        // 跑一个单元，撞上「模型没有这一档」就降一档重试；降下来的档位记住，
+        // 同一轮剩下的批次直接用，不再挨个撞同一堵墙
+        suspend fun runOneUnit(
+            conversations: List<MemoryConsolidationConversation>,
+            stampDate: LocalDate,
+            blockName: String?,
+            systemPrompt: String,
+        ): List<String> {
+            val (paths, usedLevel) = runUnitWithFallback(
                 memoryId = memoryId,
-                conversations = emptyList(),
+                conversations = conversations,
                 files = files,
-                stampDate = LocalDate.now(),
-                blockName = null,
+                stampDate = stampDate,
+                blockName = blockName,
                 model = model,
                 providerSetting = providerSetting,
                 reasoningLevel = reasoningLevel,
-                systemPrompt = fallbackPrompt,
+                systemPrompt = systemPrompt,
                 settings = settings,
+            )
+            if (usedLevel != reasoningLevel) {
+                reasoningLevel = usedLevel
+                UnsupportedEffortCache.remember(effortKey, usedLevel)
+            }
+            return paths
+        }
+
+        if (units.isEmpty()) {
+            // 纯清理：不消化任何块，只让模型过一遍记忆库
+            touched += runOneUnit(
+                conversations = emptyList(),
+                stampDate = LocalDate.now(),
+                blockName = null,
+                systemPrompt = fallbackPrompt,
             )
         } else {
             for (unit in units) {
@@ -238,17 +266,11 @@ class MemoryConsolidator(
                 val systemPrompt = assistantsById[unit.assistantId]?.personaOrNull()
                     ?.let { buildMemoryConsolidationPrompt(fullReview, it) }
                     ?: fallbackPrompt
-                touched += runUnit(
-                    memoryId = memoryId,
+                touched += runOneUnit(
                     conversations = unit.conversations,
-                    files = files,
                     stampDate = unit.date,
                     blockName = unit.blockName,
-                    model = model,
-                    providerSetting = providerSetting,
-                    reasoningLevel = reasoningLevel,
                     systemPrompt = systemPrompt,
-                    settings = settings,
                 )
                 // 一个块的最后一个单元跑完就盖章：中途断了只重做没跑完的块，不用整批重来。
                 // 跳过的块不在这里，所以它保持待整理，不会"没读就打了勾"
@@ -290,6 +312,63 @@ class MemoryConsolidator(
             batches = units.size,
             removedOrphanBlocks = plan.removedBlocks,
         )
+    }
+
+    /**
+     * 跑一个单元；如果模型不接受当前推理档位，降一档再跑一次，并返回实际用的档位。
+     *
+     * 这种错只可能出现在第一个请求上：档位是随请求一起发的参数，被拒就是整次请求没执行，
+     * 模型还没读到内容、也没调过工具。所以重跑整个单元不会把已经写入的记忆再写一遍。
+     * 其他任何错误原样抛出，不在这里假装重试。
+     */
+    private suspend fun runUnitWithFallback(
+        memoryId: String,
+        conversations: List<MemoryConsolidationConversation>,
+        files: List<MemoryFile>,
+        stampDate: LocalDate,
+        blockName: String?,
+        model: Model,
+        providerSetting: ProviderSetting,
+        reasoningLevel: ReasoningLevel,
+        systemPrompt: String,
+        settings: Settings,
+    ): Pair<List<String>, ReasoningLevel> {
+        var used = reasoningLevel
+        val paths = try {
+            runUnit(
+                memoryId = memoryId,
+                conversations = conversations,
+                files = files,
+                stampDate = stampDate,
+                blockName = blockName,
+                model = model,
+                providerSetting = providerSetting,
+                reasoningLevel = used,
+                systemPrompt = systemPrompt,
+                settings = settings,
+            )
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            val fallback = ReasoningFallback.levelFor(error) ?: throw error
+            // 没有更低的档可换（已经是 low 了），再试一次也是一样的结果，直接把原错误抛出去
+            if (fallback == used) throw error
+
+            Logging.log(TAG, "${model.modelId} 不接受 $used，改用 $fallback 重试：${error.message}")
+            used = fallback
+            runUnit(
+                memoryId = memoryId,
+                conversations = conversations,
+                files = files,
+                stampDate = stampDate,
+                blockName = blockName,
+                model = model,
+                providerSetting = providerSetting,
+                reasoningLevel = used,
+                systemPrompt = systemPrompt,
+                settings = settings,
+            )
+        }
+        return paths to used
     }
 
     /** 跑一个单元，返回这次模型改过的记忆文件路径 */
