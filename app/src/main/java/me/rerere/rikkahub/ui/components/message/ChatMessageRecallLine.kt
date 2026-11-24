@@ -68,6 +68,8 @@ fun ChatMessageRecallLine(
     assistant: Assistant?,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
+    /** 删掉一条之后回调：调用方负责把历史留档里的同名条目一起清掉 */
+    onEntryForgotten: (String) -> Unit = {},
 ) {
     val entries = remember(message.recallSnapshot) {
         MemoryRecall.decodeSnapshot(message.recallSnapshot)
@@ -85,7 +87,10 @@ fun ChatMessageRecallLine(
 
     // 没有助手就不知道该删哪个库（全局共享还是助手隔离），宁可不显示也不要删错地方。
     // 没有快照的老消息同样不显示入口。判断放在 remember 之后，重组时槽位对得上
-    if (entries.isEmpty() || assistant == null) return
+    if (assistant == null) return
+    // 删掉最后一条之后留档就空了，但面板还开着：这时候不能把整个入口撤掉，
+    // 否则正在点的面板会突然消失。关掉之后再走"没有留档就不显示"的老路
+    if (entries.isEmpty() && !showSheet) return
 
     // 没有明细的老消息面板里是空的（也就删不了），入口仍按当时召回的数量显示
     val shownCount = if (items.isEmpty()) entries.size else remaining.size
@@ -108,6 +113,7 @@ fun ChatMessageRecallLine(
             onRemove = { item, lines -> lastRemoval = item to lines },
             onRestore = { lastRemoval = null },
             onDismissRequest = { showSheet = false },
+            onEntryForgotten = onEntryForgotten,
         )
     }
 }
@@ -147,6 +153,7 @@ private fun ChatMessageRecallSheet(
     onRemove: (RecallItem, List<String>) -> Unit,
     onRestore: () -> Unit,
     onDismissRequest: () -> Unit,
+    onEntryForgotten: (String) -> Unit,
 ) {
     val repository: MemoryRepository = koinInject()
     val settingsStore: SettingsStore = koinInject()
@@ -289,6 +296,8 @@ private fun ChatMessageRecallSheet(
                                     failed = false
                                     remaining.remove(item)
                                     onRemove(item, lines)
+                                    // 历史里的留档一起清掉：否则下一轮又把这条还原给模型，等于没删
+                                    onEntryForgotten(item.entry.text)
                                 }
                             }
                         },

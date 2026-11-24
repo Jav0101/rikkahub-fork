@@ -316,10 +316,12 @@ fun List<MemoryBlock>.blocksToInject(
 data class RecallExclusion(
     val blocks: Set<String> = emptySet(),
     val days: Set<LocalDate> = emptySet(),
+    /** 已经跟着往轮回复留在历史里的条目（[RecallEntry.id]），再召回一遍就是把同一件事说两次 */
+    val entries: Set<String> = emptySet(),
 ) {
-    /** [entry] 是不是已经整段在系统提示词里了 */
+    /** [entry] 是不是已经整段在上下文里了 */
     fun excludes(entry: RecallEntry): Boolean =
-        entry.block?.let { it in blocks } ?: (entry.date in days)
+        entry.id in entries || (entry.block?.let { it in blocks } ?: (entry.date in days))
 }
 
 /** 见 [RecallExclusion] */

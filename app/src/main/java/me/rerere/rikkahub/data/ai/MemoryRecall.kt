@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.ai
 
 import me.rerere.ai.core.MessageRole
+import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
@@ -44,17 +45,17 @@ private const val RARE_HOOK_MAX_DF = 6
 // 7 天漏 2 条，14 天漏 1 条。再往上（30 天、不衰减）不再有额外收益，所以取 14。
 private const val RECENCY_HALF_LIFE_DAYS = 14.0
 
-// 向量融合：词法名次与余弦名次的 RRF（k=60，只吃名次不吃分数）；余弦底闸 0.5（omemo 网关在同模型上实测校准）。
+// 向量融合：词法名次与余弦名次的 RRF（k=60，只吃名次不吃分数）；余弦底闸（omemo 网关在同模型上实测校准）。
 // 纯向量命中（词法零命中）时向量是唯一证据，小模型对中文口语的语义判断不稳，门槛抬高，
 // 宁可少召回，不召回无关内容。
 //
-// 0.68 是拿真实语料回的：121 条真实 recall、25 条真实发言，配 0.62 时 4 条本该闭嘴的
-// 发言全被硬塞三条（"小账本四象限"塞进来三条开发笔记），抬到 0.68 少一条噪音，
-// 该招的一条没丢。再往上是零收益：相关条目本身就在 0.51~0.75，无关的也在 0.61~0.74，
-// 两条分布重叠，门槛没法把两者切开。
+// 原先的 0.68 是拿真实语料回的（121 条真实 recall、25 条真实发言）：配 0.62 时 4 条本该闭嘴的
+// 发言全被硬塞三条，抬到 0.68 少一条噪音，该招的一条没丢。之后上调到 0.7 / 0.58，因为
+// 召回块现在会常驻历史——一条误召不再只污染一轮，而是每轮都在上下文里，代价比以前高得多。
+// 宁可少召回，也不要让错的东西一直挂着；明细面板还在，跑几天看真实分布再微调。
 private const val RRF_K = 60.0
-private const val RECALL_MIN_COSINE = 0.5
-private const val RECALL_MIN_COSINE_VECTOR_ONLY = 0.68
+private const val RECALL_MIN_COSINE = 0.58
+private const val RECALL_MIN_COSINE_VECTOR_ONLY = 0.7
 
 /** recall 库里的一个条目 */
 data class RecallEntry(
@@ -68,7 +69,15 @@ data class RecallEntry(
      * 回退到按天判断。
      */
     val block: String? = null,
-)
+) {
+    /**
+     * 条目身份：日期 + 正文。
+     *
+     * 库里没有编号，删除也是按正文匹配的，这两项就够唯一了。用来判断"这条是不是已经
+     * 在上下文里"——召回过的条目会跟着消息一起留在历史里，再召回一遍就是重复。
+     */
+    val id: String get() = "$date$SNAPSHOT_SEPARATOR$text"
+}
 
 /**
  * 一次召回的完整结果：真正注入的条目，以及给界面看的打分明细。
@@ -150,6 +159,35 @@ object MemoryRecall {
         }
         ?.toList()
         .orEmpty()
+
+    /**
+     * 这批消息里已经出现过哪些条目（跟着回复一起留档的那些）。
+     *
+     * 召回块现在会随着回复留在历史里，下一轮再召回同一条就成了重复：同一个事实在上下文里
+     * 出现两遍，模型容易把它当成两件事。用"扫历史"而不是另存一张已注入表，是因为删消息、
+     * 压缩清历史之后状态会自动跟上，不会留下"条目早就被清掉了，却还被当成已注入"的死角。
+     *
+     * 只扫真正会发出去的那一批（调用方先做上下文裁剪），滚出窗口的条目该召回还是要召回。
+     */
+    fun recalledInHistory(messages: List<UIMessage>): Set<String> = buildSet {
+        messages.forEach { message ->
+            val snapshot = message.recallSnapshot ?: return@forEach
+            decodeSnapshot(snapshot).forEach { add(it.id) }
+        }
+    }
+
+    /**
+     * 从一份留档里抹掉一条（用户点了垃圾桶）：返回新的留档，抹完一条不剩时返回 null。
+     *
+     * 没这条时原样返回传入的字符串，调用方比一下就知道要不要写库。
+     * 只按正文匹配，和从库里删条目同一套规则——同一件事可能留档了不止一行。
+     */
+    fun dropFromSnapshot(snapshot: String, text: String): String? {
+        val entries = decodeSnapshot(snapshot)
+        val kept = entries.filterNot { it.text == text }
+        if (kept.size == entries.size) return snapshot
+        return kept.takeIf { it.isNotEmpty() }?.let { encodeSnapshot(it) }
+    }
 
     /** 删掉条目之后的结果：新内容，以及被删掉的那些原始行（撤销时原样写回，块标记也跟着回来） */
     data class Removal(val content: String, val removedLines: List<String>)
@@ -536,6 +574,8 @@ object MemoryRecall {
         conversation: Conversation,
         vector: RecallVector? = null,
         fillers: Set<String> = emptySet(),
+        /** 已经留在历史里的条目（[recalledInHistory]），不再重复召回 */
+        alreadyRecalled: Set<String> = emptySet(),
     ): RecallResult {
         val file = repository.getFile(memoryId, RECALL_PATH) ?: return RecallResult(emptyList())
         val query = conversation.currentMessages
@@ -555,7 +595,7 @@ object MemoryRecall {
             query = truncated,
             today = LocalDate.now(),
             cosines = cosines,
-            exclusion = blocks.recallExclusion(),
+            exclusion = blocks.recallExclusion().copy(entries = alreadyRecalled),
             fillers = fillers,
         )
     }

@@ -760,7 +760,7 @@ class ChatService(
             // 中途压缩把检查点插在回复之后；重新生成较早的消息时后面还有别的节点，不压缩
             val canCompress = regenerateNodeId == null || conversation.messageNodes.lastOrNull()?.id == regenerateNodeId
 
-            val turn = requestFactory.createContext(settings, conversation)
+            val turn = requestFactory.createContext(settings, conversation, history = target.history)
             senderName = if (turn.assistant.useAssistantAvatar) {
                 turn.assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }
             } else {
@@ -1228,10 +1228,11 @@ class ChatService(
 
         // 必须和对话用同一个模型、同一套请求组装，才能命中提示词缓存
         val settings = settingsStore.awaitLoaded()
-        val turn = requestFactory.createContext(settings, conversation)
+        val toCompress = conversation.currentMessages.take(endIndex)
+        val turn = requestFactory.createContext(settings, conversation, history = toCompress)
         val summary = requestFactory.generateCompressionSummary(
             turn = turn,
-            messages = conversation.currentMessages.take(endIndex),
+            messages = toCompress,
             compressPrompt = buildCompressPrompt(
                 additionalPrompt = additionalPrompt,
                 locale = Locale.getDefault().displayName,
@@ -1769,6 +1770,33 @@ class ChatService(
             transform = { it.copy(customSystemPrompt = systemPrompt) },
             persist = { conversationRepo.updateCustomSystemPrompt(conversationId, systemPrompt) },
         )
+    }
+
+    /**
+     * 把一条召回从本会话所有历史留档里抹掉。
+     *
+     * 召回块会跟着回复一直留在上下文里，光从库里删掉只是"以后不再召回"，已经挂上去的那一份
+     * 还会每轮影响模型。用户点垃圾桶的意思是"别再提这件事"，所以历史里的痕迹一起清掉。
+     * 只动留档，不动正文：那条回复当时说了什么，是既成事实。
+     */
+    suspend fun forgetRecallEntry(conversationId: Uuid, text: String) {
+        withLoadedSession(conversationId, createIfMissing = false) { session ->
+            val changed = session.tryUpdate { conversation ->
+                var touched = false
+                val nodes = conversation.messageNodes.map { node ->
+                    val messages = node.messages.map { message ->
+                        val snapshot = message.recallSnapshot ?: return@map message
+                        val stripped = MemoryRecall.dropFromSnapshot(snapshot, text)
+                        if (stripped == snapshot) return@map message
+                        touched = true
+                        message.copy(recallSnapshot = stripped)
+                    }
+                    if (messages == node.messages) node else node.copy(messages = messages)
+                }
+                if (!touched) null else conversation.copy(messageNodes = nodes)
+            }
+            if (changed != null) session.flush()
+        }
     }
 
     suspend fun updateTitle(conversationId: Uuid, title: String) {

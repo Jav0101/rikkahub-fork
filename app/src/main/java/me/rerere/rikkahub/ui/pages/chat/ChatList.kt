@@ -104,6 +104,8 @@ fun ChatList(
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
     onConversationSystemPromptChange: ((String?) -> Unit)? = null,
+    /** 召回面板里删掉了一条：把历史留档里的同名条目一起清掉 */
+    onRecallEntryForgotten: (String) -> Unit = {},
 ) {
     val previewProgress = rememberPreviewSwipeProgress(previewMode)
     val scope = rememberCoroutineScope()
@@ -164,6 +166,7 @@ fun ChatList(
                 onToggleFavorite = onToggleFavorite,
                 onConversationSystemPromptChange = onConversationSystemPromptChange,
                 selectionState = selectionState,
+                onRecallEntryForgotten = onRecallEntryForgotten,
             )
         }
 
@@ -236,6 +239,8 @@ private fun ChatListNormal(
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
     onConversationSystemPromptChange: ((String?) -> Unit)? = null,
     selectionState: ChatSelectionState,
+    /** 召回面板里删掉了一条：把历史留档里的同名条目一起清掉 */
+    onRecallEntryForgotten: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val loadingState by rememberUpdatedState(loading)
@@ -395,6 +400,7 @@ private fun ChatListNormal(
                             onClearTranslation = onClearTranslation,
                             onToolApproval = onToolApproval,
                             onToolAnswer = onToolAnswer,
+                            onRecallEntryForgotten = onRecallEntryForgotten,
                             lastMessage = index == lastMessageIndex,
                         )
                     }

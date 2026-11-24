@@ -277,6 +277,13 @@ class ChatVM(
         }
     }
 
+    /** 在召回面板里删掉一条：连本会话历史留档里的一起清掉，否则下一轮还会原样还原给模型 */
+    fun forgetRecallEntry(text: String) {
+        viewModelScope.launch {
+            chatService.forgetRecallEntry(_conversationId, text)
+        }
+    }
+
     fun showDeleteBlockedWhileGeneratingError() {
         chatService.addError(
             error = IllegalStateException("请先停止生成再删除消息"),

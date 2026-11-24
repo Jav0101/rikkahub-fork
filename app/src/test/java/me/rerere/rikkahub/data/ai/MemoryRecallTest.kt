@@ -47,7 +47,7 @@ class MemoryRecallTest {
             e("2026-10-18", "用户喜欢喝拿铁咖啡"),
             e("2026-10-14", "用户聊过咖啡拉花教程"),
         )
-        // e2 词法命中"咖啡"但余弦 0.2 < 0.5 → 整条踢掉
+        // e2 词法命中"咖啡"但余弦 0.2，远低于底闸 → 整条踢掉
         val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, doubleArrayOf(0.9, 0.2))
         assertEquals(listOf("用户喜欢喝拿铁咖啡"), out.map { it.text })
     }
@@ -273,8 +273,8 @@ class MemoryRecallTest {
             e("2026-10-17", "她养了一只叫小白的猫"),
             e("2026-10-16", "决定先把 SOP 写完，再去做机械操作"),
         )
-        // 查询与两条都没有词法交集；0.55 过了 0.5 的宽松底闸但低于纯向量底闸 0.68 → 踢掉
-        val out = MemoryRecall.search(entries, "忙完再来找你说话", today, doubleArrayOf(0.71, 0.55))
+        // 查询与两条都没有词法交集；0.65 过了 0.58 的宽松底闸但低于纯向量底闸 0.7 → 踢掉
+        val out = MemoryRecall.search(entries, "忙完再来找你说话", today, doubleArrayOf(0.75, 0.65))
         assertEquals(listOf("她养了一只叫小白的猫"), out.map { it.text })
     }
 
@@ -283,8 +283,8 @@ class MemoryRecallTest {
         val entries = listOf(
             e("2026-10-18", "用户喜欢喝拿铁咖啡"),
         )
-        // 词法命中 + 余弦 0.55：介于两闸之间，因为词法背书所以放行
-        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, doubleArrayOf(0.55))
+        // 词法命中 + 余弦 0.6：介于两闸之间，因为词法背书所以放行
+        val out = MemoryRecall.search(entries, "还想喝拿铁咖啡", today, doubleArrayOf(0.6))
         assertEquals(listOf("用户喜欢喝拿铁咖啡"), out.map { it.text })
     }
 

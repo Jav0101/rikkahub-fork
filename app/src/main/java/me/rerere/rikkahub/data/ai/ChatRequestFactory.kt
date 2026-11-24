@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.datetime.LocalDateTime
 import me.rerere.ai.agent.AgentHooks
 import me.rerere.ai.agent.AgentRequest
 import me.rerere.ai.agent.RetryPolicy
@@ -114,7 +115,12 @@ class ChatRequestFactory(
     )
 
     /** 解析本轮的助手、模型、记忆和工具；MCP 服务名不合法时抛出 InvalidMcpServerNamesException */
-    suspend fun createContext(settings: Settings, conversation: Conversation): ChatTurnContext {
+    suspend fun createContext(
+        settings: Settings,
+        conversation: Conversation,
+        /** 这一轮实际会发出去的历史：重生成时是那条回复之前的部分，压缩时是检查点到压缩点之间 */
+        history: List<UIMessage> = conversation.currentMessages,
+    ): ChatTurnContext {
         // 模型、思考级别、搜索、工具等以会话上固定的配置为准
         val assistant = settings.getAssistantOf(conversation)
         val model = settings.getChatModelOf(conversation)
@@ -122,6 +128,9 @@ class ChatRequestFactory(
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
         // 向量检索开关打开才走 RRF 融合；否则传 null 走纯词法。
         // 条目和打分明细一起取回来，省得为了写明细分两次检索
+        // 已经在历史里的条目不再召回：召回块会跟着回复一直留下去，重复召回等于同一件事说两遍。
+        // 只看这一轮真会发出去的那一段——重生成时被替换掉的那条回复、压缩时留在检查点之后的部分
+        // 都不在上下文里，它们记过的条目该召回还是要召回
         val recall = if (assistant.enableMemory && settings.recallEnabled) {
             val vector = if (settings.vectorRecallEnabled) recallVector else null
             MemoryRecall.searchForConversation(
@@ -131,6 +140,9 @@ class ChatRequestFactory(
                 vector = vector,
                 // 她自己加进黑名单的片段：这些片段不再算命中
                 fillers = settings.recallFillerWords.toSet(),
+                alreadyRecalled = MemoryRecall.recalledInHistory(
+                    history.limitContext(assistant.contextMessageLimit)
+                ),
             )
         } else {
             RecallResult(emptyList())
@@ -347,11 +359,8 @@ class ChatRequestFactory(
                 messages.limitContext(assistant.contextMessageLimit)
                     .withContinuationHint()
                     .map { it.withProactiveSnapshot() }
+                    .withRecallBlocks(turn.recallEntries)
             )
-            // 短期召回放上下文最末：前缀不变，提示词缓存不受影响；synthetic 消息 UI 不显示
-            if (turn.recallEntries.isNotEmpty()) {
-                add(UIMessage.user(buildRecallReminder(turn.recallEntries)).copy(isSynthetic = true))
-            }
         }.transforms(
             transformers = inputTransformers,
             context = context,
@@ -457,6 +466,44 @@ internal fun Settings.retryPolicy() =
  * 就成了新的胡说。升级之后发的推送都带真数据，走不到这里。
  */
 private const val PROACTIVE_LEGACY_ORIGIN = "（这条是到点自己发起推送的）"
+
+/**
+ * 把历史里留档的召回块放回它当初待的位置：那条回复的正前方。
+ *
+ * 以前召回块是每轮临时拼在上下文末尾的，下一轮它就没了——模型看到自己上一轮提到过某件事，
+ * 上下文里却找不到出处，会以为自己当时在胡说。现在按回复上的留档还原，位置和当初发出去时
+ * 一模一样，前缀逐字节相同，提示词缓存照样命中。
+ *
+ * 本轮的块还没有留档可依（第一步连回复都还没有），接在末尾或最后一条回复之前；
+ * 从第二步起回复已经带上留档，直接按留档还原，拼出来的前缀和第一步一致。
+ */
+internal fun List<UIMessage>.withRecallBlocks(entries: List<RecallEntry>): List<UIMessage> {
+    val hasSnapshot = any { !it.recallSnapshot.isNullOrBlank() }
+    if (entries.isEmpty() && !hasSnapshot) return this
+    val source = this
+    return buildList(source.size + 8) {
+        // 这里的接收者是正在攒的列表，遍历必须显式写 source，否则会遍历自己
+        source.forEachIndexed { index, message ->
+            val restored = MemoryRecall.decodeSnapshot(message.recallSnapshot)
+            // 时间戳跟着前一条走：块当初就是在那一轮请求里拼上去的。用"现在"会让时间提醒
+            // 把它当成刚发生的事，还会把下一条真实发言的间隔算歪
+            val at = lastOrNull()?.createdAt ?: message.createdAt
+            if (restored.isNotEmpty()) {
+                add(recallBlock(restored, at))
+            } else if (entries.isNotEmpty() && index == source.lastIndex && message.role == MessageRole.ASSISTANT) {
+                // 这条回复还没写过留档：用本轮的召回填在它前面
+                add(recallBlock(entries, at))
+            }
+            add(message)
+        }
+        // 最后一条是她刚说的话，回复还没开始：块的落点就是末尾
+        val last = source.last()
+        if (entries.isNotEmpty() && last.role == MessageRole.USER) add(recallBlock(entries, last.createdAt))
+    }
+}
+
+private fun recallBlock(entries: List<RecallEntry>, createdAt: LocalDateTime): UIMessage =
+    UIMessage.user(buildRecallReminder(entries)).copy(isSynthetic = true, createdAt = createdAt)
 
 /**
  * 主动消息在模型眼里补上当时查到的数据，其他消息原样放行。

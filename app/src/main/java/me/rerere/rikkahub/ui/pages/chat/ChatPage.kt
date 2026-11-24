@@ -500,6 +500,9 @@ private fun ChatPageContent(
                 onUpdateMessage = { newNode ->
                     vm.selectMessageNode(newNode.id, newNode.selectIndex)
                 },
+                onRecallEntryForgotten = { text ->
+                    vm.forgetRecallEntry(text)
+                },
                 onClickSuggestion = { suggestion ->
                     inputState.editingMessage = null
                     inputState.setMessageText(suggestion)

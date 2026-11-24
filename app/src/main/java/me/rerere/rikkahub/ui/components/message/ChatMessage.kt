@@ -123,6 +123,8 @@ fun ChatMessage(
     onClearTranslation: (UIMessage) -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+    /** 召回面板里删掉了一条：把历史留档里的同名条目一起清掉 */
+    onRecallEntryForgotten: (String) -> Unit = {},
 ) {
     val message = node.messages[node.selectIndex]
     if (message.isContextCheckpoint) {
@@ -250,7 +252,11 @@ fun ChatMessage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ChatMessageRecallLine(message = message, assistant = assistant)
+                ChatMessageRecallLine(
+                    message = message,
+                    assistant = assistant,
+                    onEntryForgotten = onRecallEntryForgotten,
+                )
                 ChatMessageNerdLine(message = message)
             }
         }
