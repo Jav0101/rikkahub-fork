@@ -1596,6 +1596,9 @@
   <string name="assistant_page_memory_diary_expand">展開其餘 %1$d 塊</string>
   <string name="assistant_page_memory_diary_collapse">收合未注入的塊</string>
   <string name="assistant_page_memory_injected_tag">注入中</string>
+  <string name="assistant_page_memory_pin">釘選</string>
+  <string name="assistant_page_memory_unpin">取消釘選</string>
+  <string name="assistant_page_memory_pin_limit">釘選（已達上限）</string>
   <string name="assistant_page_memory_dream_no_backlog">沒有待整理的壓縮塊</string>
   <string name="assistant_page_memory_dream_failed">做夢失敗：%s</string>
   <string name="assistant_page_memory_dream_no_changes">沒有新內容可記住</string>
@@ -1823,6 +1826,7 @@
   <string name="setting_model_page_memory_model_follow_fast">跟隨快速模型</string>
   <string name="proactive_title">主動訊息</string>
   <string name="proactive_desc">每隔一段時間問一次模型要不要開口，回 [PASS] 就什麼都不留。</string>
+  <string name="proactive_shared_library">同一個記憶庫裡的助手共用這一整頁設定，改一個，其餘的跟著變。訊息只投給你最後說話的那個對話，由那個對話的助手開口。</string>
   <string name="proactive_enable">開啟</string>
   <string name="proactive_enable_desc">關掉後不再有任何主動訊息</string>
   <string name="proactive_interval">觸發間隔</string>

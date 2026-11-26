@@ -84,6 +84,9 @@ fun AssistantProactivePage(id: String) {
         }
     )
     val assistant by vm.assistant.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    // 同一记忆库里的助手共用这一整套设置：改一个，其余的跟着变
+    val sharedLibrary = settings.assistants.count { it.memoryId == assistant.memoryId } > 1
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
@@ -101,6 +104,7 @@ fun AssistantProactivePage(id: String) {
         ProactiveContent(
             innerPadding = innerPadding,
             assistant = assistant,
+            sharedLibrary = sharedLibrary,
             onUpdate = { vm.update(it) },
         )
     }
@@ -110,6 +114,7 @@ fun AssistantProactivePage(id: String) {
 private fun ProactiveContent(
     innerPadding: PaddingValues,
     assistant: Assistant,
+    sharedLibrary: Boolean,
     onUpdate: (Assistant) -> Unit,
 ) {
     val backgroundRestricted = rememberBackgroundRestricted()
@@ -129,6 +134,15 @@ private fun ProactiveContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        // 同一记忆库共用的说明：改这里的开关等于改整库，不说清楚会让人以为只影响当前助手
+        if (sharedLibrary) {
+            Text(
+                text = stringResource(R.string.proactive_shared_library),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         CardGroup {
             switchItem(

@@ -18,6 +18,10 @@ import me.rerere.rikkahub.data.model.Assistant
  *
  * 「定时纸条」同理，而且更强：纸条本身就会投到库里的任意一个助手名下，
  * 开关要是各存一份，"谁开了算数"根本没法解释。
+ *
+ * 主动消息现在也走同一条路：每个库一条倒计时，消息投给库里最近活跃的那个窗口，
+ * 由那个窗口的助手开口。既然是"整库共用一个节奏"，开关、间隔、免打扰、带不带用量和天气
+ * 就只能存一份——同步成一样的，改哪个都等于改整库。
  */
 internal fun Settings.withUnifiedMemoryPolicy(): Settings {
     val policies = assistants.groupBy { it.memoryId }
@@ -27,6 +31,8 @@ internal fun Settings.withUnifiedMemoryPolicy(): Settings {
                 autoConsolidate = group.any { it.autoConsolidateMemory },
                 withPersona = group.any { it.consolidateWithPersona },
                 scheduled = group.any { it.enableScheduledMessage },
+                // 有一个人开着就算开；参数跟着那个开着的人走，否则关掉的那个会把大家的间隔改掉
+                proactive = (group.firstOrNull { it.enableProactiveMessage } ?: group.first()).proactivePolicy(),
             )
         }
     if (policies.isEmpty()) return this
@@ -37,7 +43,7 @@ internal fun Settings.withUnifiedMemoryPolicy(): Settings {
                 autoConsolidateMemory = policy.autoConsolidate,
                 consolidateWithPersona = policy.withPersona,
                 enableScheduledMessage = policy.scheduled,
-            )
+            ).withProactivePolicy(policy.proactive)
         }
     )
 }
@@ -47,6 +53,46 @@ private data class MemoryPolicy(
     val autoConsolidate: Boolean,
     val withPersona: Boolean,
     val scheduled: Boolean,
+    val proactive: ProactivePolicy,
+)
+
+/**
+ * 主动消息里整库共用的那几项。
+ *
+ * 天气额度和上次查询时间（`proactiveWeatherLastAt/Day/Count`）不在里面：它们是运行状态，
+ * 跟着谁开口就记在谁身上，同步过去反而会让一次发送把别人的额度也清掉。
+ */
+internal data class ProactivePolicy(
+    val enabled: Boolean,
+    val minMinutes: Int,
+    val maxMinutes: Int,
+    val dndStart: String,
+    val dndEnd: String,
+    val includeUsage: Boolean,
+    val weather: Boolean,
+    val weatherPlace: String,
+)
+
+internal fun Assistant.proactivePolicy() = ProactivePolicy(
+    enabled = enableProactiveMessage,
+    minMinutes = proactiveIntervalMinutes,
+    maxMinutes = proactiveIntervalMaxMinutes,
+    dndStart = proactiveDndStart,
+    dndEnd = proactiveDndEnd,
+    includeUsage = proactiveIncludeUsage,
+    weather = proactiveWeather,
+    weatherPlace = proactiveWeatherPlace,
+)
+
+internal fun Assistant.withProactivePolicy(policy: ProactivePolicy) = copy(
+    enableProactiveMessage = policy.enabled,
+    proactiveIntervalMinutes = policy.minMinutes,
+    proactiveIntervalMaxMinutes = policy.maxMinutes,
+    proactiveDndStart = policy.dndStart,
+    proactiveDndEnd = policy.dndEnd,
+    proactiveIncludeUsage = policy.includeUsage,
+    proactiveWeather = policy.weather,
+    proactiveWeatherPlace = policy.weatherPlace,
 )
 
 /**
@@ -76,7 +122,7 @@ internal fun Settings.withSharedMemoryPolicy(updated: Assistant): Settings {
                         autoConsolidateMemory = source.autoConsolidateMemory,
                         consolidateWithPersona = source.consolidateWithPersona,
                         enableScheduledMessage = source.enableScheduledMessage,
-                    )
+                    ).withProactivePolicy(source.proactivePolicy())
                 } else {
                     it
                 }
@@ -87,30 +133,38 @@ internal fun Settings.withSharedMemoryPolicy(updated: Assistant): Settings {
     val autoChanged = old.autoConsolidateMemory != updated.autoConsolidateMemory
     val personaChanged = old.consolidateWithPersona != updated.consolidateWithPersona
     val scheduledChanged = old.enableScheduledMessage != updated.enableScheduledMessage
-    if (!autoChanged && !personaChanged && !scheduledChanged) return copy(assistants = replaced)
+    // 主动消息一整组一起搬：开关、间隔、免打扰、用量、天气本来就得保持一致，
+    // 逐项比对没有意义，改哪一项都是"这套设置变了"
+    val proactiveChanged = old.proactivePolicy() != updated.proactivePolicy()
+    if (!autoChanged && !personaChanged && !scheduledChanged && !proactiveChanged) {
+        return copy(assistants = replaced)
+    }
 
     return copy(
         assistants = replaced.map { assistant ->
             when {
                 assistant.id == updated.id -> assistant
                 assistant.memoryId != updated.memoryId -> assistant
-                else -> assistant.copy(
-                    autoConsolidateMemory = if (autoChanged) {
-                        updated.autoConsolidateMemory
-                    } else {
-                        assistant.autoConsolidateMemory
-                    },
-                    consolidateWithPersona = if (personaChanged) {
-                        updated.consolidateWithPersona
-                    } else {
-                        assistant.consolidateWithPersona
-                    },
-                    enableScheduledMessage = if (scheduledChanged) {
-                        updated.enableScheduledMessage
-                    } else {
-                        assistant.enableScheduledMessage
-                    },
-                )
+                else -> {
+                    val synced = assistant.copy(
+                        autoConsolidateMemory = if (autoChanged) {
+                            updated.autoConsolidateMemory
+                        } else {
+                            assistant.autoConsolidateMemory
+                        },
+                        consolidateWithPersona = if (personaChanged) {
+                            updated.consolidateWithPersona
+                        } else {
+                            assistant.consolidateWithPersona
+                        },
+                        enableScheduledMessage = if (scheduledChanged) {
+                            updated.enableScheduledMessage
+                        } else {
+                            assistant.enableScheduledMessage
+                        },
+                    )
+                    if (proactiveChanged) synced.withProactivePolicy(updated.proactivePolicy()) else synced
+                }
             }
         }
     )

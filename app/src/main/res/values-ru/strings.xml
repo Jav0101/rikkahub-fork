@@ -1793,6 +1793,7 @@
   <string name="setting_model_page_memory_model_follow_fast">Как у быстрой модели</string>
   <string name="proactive_title">Инициативные сообщения</string>
   <string name="proactive_desc">Спрашивает модель через случайные промежутки, хочет ли она что-то сказать. При ответе [PASS] ничего не сохраняется.</string>
+  <string name="proactive_shared_library">Ассистенты с общей библиотекой памяти используют все эти настройки совместно: измените одну — изменятся остальные. Сообщение уходит только в тот диалог, где вы говорили последним, и говорит его ассистент.</string>
   <string name="proactive_enable">Включить</string>
   <string name="proactive_enable_desc">Отключает все инициативные сообщения</string>
   <string name="proactive_interval">Интервал</string>
@@ -1830,6 +1831,9 @@
   <string name="assistant_page_memory_diary_expand">Показать ещё %1$d</string>
   <string name="assistant_page_memory_diary_collapse">Свернуть остальные</string>
   <string name="assistant_page_memory_injected_tag">В контексте</string>
+  <string name="assistant_page_memory_pin">Закрепить</string>
+  <string name="assistant_page_memory_unpin">Открепить</string>
+  <string name="assistant_page_memory_pin_limit">Закрепить (достигнут лимит)</string>
   <string name="background_tasks_running">Фоновые задачи: %1$d в работе</string>
   <string name="background_tasks_title">Фоновые задачи</string>
   <string name="background_tasks_empty">В этом диалоге нет фоновых задач</string>

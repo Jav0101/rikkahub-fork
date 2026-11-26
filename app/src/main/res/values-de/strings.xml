@@ -1794,6 +1794,7 @@
   <string name="setting_model_page_memory_model_follow_fast">Wie das schnelle Modell</string>
   <string name="proactive_title">Proaktive Nachrichten</string>
   <string name="proactive_desc">Fragt das Modell in zufälligen Abständen, ob es etwas sagen möchte. Bei [PASS] wird nichts gespeichert.</string>
+  <string name="proactive_shared_library">Assistenten mit derselben Gedächtnisbibliothek teilen alle Einstellungen dieser Seite — eine Änderung gilt für alle. Nachrichten gehen nur an den Dialog, in dem du zuletzt gesprochen hast, und werden von dessen Assistenten gesprochen.</string>
   <string name="proactive_enable">Aktivieren</string>
   <string name="proactive_enable_desc">Deaktiviert alle proaktiven Nachrichten</string>
   <string name="proactive_interval">Intervall</string>
@@ -1831,6 +1832,9 @@
   <string name="assistant_page_memory_diary_expand">%1$d weitere anzeigen</string>
   <string name="assistant_page_memory_diary_collapse">Rest ausblenden</string>
   <string name="assistant_page_memory_injected_tag">Im Kontext</string>
+  <string name="assistant_page_memory_pin">Anheften</string>
+  <string name="assistant_page_memory_unpin">Loslösen</string>
+  <string name="assistant_page_memory_pin_limit">Anheften (Limit erreicht)</string>
   <string name="background_tasks_running">Hintergrundaufgaben: %1$d laufen</string>
   <string name="background_tasks_title">Hintergrundaufgaben</string>
   <string name="background_tasks_empty">Keine Hintergrundaufgaben in dieser Unterhaltung</string>

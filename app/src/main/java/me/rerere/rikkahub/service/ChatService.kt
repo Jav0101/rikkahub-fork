@@ -61,13 +61,12 @@ import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryBlock
 import me.rerere.rikkahub.data.ai.MemoryRecall
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
-import me.rerere.rikkahub.data.ai.PROACTIVE_USER_IDLE_MINUTES
+import me.rerere.rikkahub.data.ai.proactiveIdleAllows
 import me.rerere.rikkahub.data.ai.ProactiveWeatherProvider
 import me.rerere.rikkahub.data.ai.ScheduledMessage
 import me.rerere.rikkahub.data.ai.ScheduledMessageScheduler
 import me.rerere.rikkahub.data.ai.ScheduledMessageStore
 import me.rerere.rikkahub.data.ai.loadProactiveUsage
-import me.rerere.rikkahub.data.ai.minutesSinceLatestUserMessage
 import me.rerere.rikkahub.data.ai.parseWeatherPlace
 import me.rerere.rikkahub.data.ai.shouldAutoTranslateReasoning
 import me.rerere.rikkahub.data.ai.weatherGateAfterSend
@@ -1300,18 +1299,39 @@ class ChatService(
      * 只有一种结果会落库：模型给了正文，而且对话在这期间没变过。PASS、只有思考、想调工具、
      * 正在生成、正在整理记忆，一律直接放弃，什么都不留。
      */
-    suspend fun proactiveTick(assistantId: Uuid): Boolean {
+    /**
+     * 主动消息到点：和定时纸条一样按记忆库找窗口——你最近在跟谁聊，就投给哪个对话，
+     * 由那个对话的助手开口。
+     *
+     * 这么改是为了两件事：不再往"次新的旧对话"里塞消息（用户早就不看那里了），
+     * 也不再出现"我在 B 这边聊得正热，A 那边插一句"——判断是不是刚说过话，
+     * 看的就是那个活跃窗口本身。
+     */
+    suspend fun proactiveTick(memoryId: String): Boolean {
         val settings = settingsStore.awaitLoaded()
-        val assistant = settings.assistants.find { it.id == assistantId } ?: return false
-        if (!assistant.enableProactiveMessage) return false
+        val library = settings.assistants.filter { it.memoryId == memoryId }
+        if (library.none { it.enableProactiveMessage }) return false
         // 整理会重写记忆文件，这时候发请求读到的是半旧半新的上下文
-        if (memoryConsolidationScheduler.isRunning(assistant.memoryId)) return false
+        if (memoryConsolidationScheduler.isRunning(memoryId)) return false
 
-        val conversationId = findProactiveTarget(assistantId) ?: return false
+        val target = conversationRepo.findActiveConversation(library.map { it.id }) ?: return false
+        val lastUserAt = target.lastUserMessageAt
+        if (lastUserAt == null) {
+            Log.i(TAG, "proactive skipped: no user message in library $memoryId")
+            return false
+        }
+        val idleMinutes = (System.currentTimeMillis() - lastUserAt) / 60_000
+        if (!proactiveIdleAllows(idleMinutes)) {
+            Log.i(TAG, "proactive skipped: idle ${idleMinutes}min")
+            return false
+        }
+        // 落在谁的对话里就由谁来说：头像、模型、语气都得对得上
+        val assistant = settings.assistants.firstOrNull { it.id == target.assistantId } ?: return false
+
         // 稍后有纸条就把这件事原样告诉模型：说不说由它判断，这里不做拦截
         val upcomingNote = upcomingScheduledNote(assistant)
         return try {
-            withLoadedSession(conversationId, createIfMissing = false) { session ->
+            withLoadedSession(target.id, createIfMissing = false) { session ->
                 ensureInitialized(session)
                 val conversation = session.state.value
                 if (conversation.messageNodes.isEmpty()) return@withLoadedSession false
@@ -1614,28 +1634,6 @@ class ChatService(
             .filter { it.dueAtMs > nowMs && it.dueAtMs - nowMs <= windowMs }
             .minByOrNull { it.dueAtMs }
             ?.let { UpcomingNote(it.note.trim(), (it.dueAtMs - nowMs) / 60_000L) }
-    }
-
-    /** 目标对话：这个助手下最后一条非主动消息最新的那个。三天没说过话的不发 */
-    private suspend fun findProactiveTarget(assistantId: Uuid): Uuid? {
-        val now = Clock.System.now()
-        val timeZone = TimeZone.currentSystemDefault()
-        // 最近三个对话足够：按更新时间排序，刚聊过的那个一定在里面
-        val candidates = conversationRepo.getRecentConversations(assistantId, limit = 3)
-        // 用户刚说过话就别插嘴。这是硬闸门，不交给模型判断——模型看不到"对方正在输入"，
-        // 只会照着给定的时间文字自己发挥。只看目标对话不够：人在另一个对话里聊着，
-        // 这边冒出来一句同样突兀
-        val idleMinutes = candidates.minutesSinceLatestUserMessage(now, timeZone)
-        if (idleMinutes != null && idleMinutes < PROACTIVE_USER_IDLE_MINUTES) {
-            Log.i(TAG, "proactive skipped: user spoke ${idleMinutes}min ago")
-            return null
-        }
-        return candidates.firstOrNull { conversation ->
-            val last = conversation.messageNodes
-                .lastOrNull { !it.currentMessage.isProactive }?.currentMessage
-                ?: return@firstOrNull false
-            (now - last.createdAt.toInstant(timeZone)).inWholeDays < 3
-        }?.id
     }
 
     /**

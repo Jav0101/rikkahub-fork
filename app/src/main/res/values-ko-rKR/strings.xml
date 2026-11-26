@@ -1793,6 +1793,7 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="setting_model_page_memory_model_follow_fast">빠른 모델과 동일</string>
   <string name="proactive_title">자발적 메시지</string>
   <string name="proactive_desc">일정 간격으로 모델에게 말할지 물어봅니다. [PASS]라고 답하면 아무것도 남기지 않습니다.</string>
+  <string name="proactive_shared_library">같은 메모리 라이브러리를 공유하는 어시스턴트는 이 페이지의 설정을 함께 사용합니다. 하나를 바꾸면 나머지도 따라갑니다. 메시지는 마지막으로 대화한 창에만 전달되며, 그 창의 어시스턴트가 말합니다.</string>
   <string name="proactive_enable">사용</string>
   <string name="proactive_enable_desc">끄면 자발적 메시지가 전송되지 않습니다</string>
   <string name="proactive_interval">실행 간격</string>
@@ -1830,6 +1831,9 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="assistant_page_memory_diary_expand">나머지 %1$d개 펼치기</string>
   <string name="assistant_page_memory_diary_collapse">주입되지 않은 항목 접기</string>
   <string name="assistant_page_memory_injected_tag">주입 중</string>
+  <string name="assistant_page_memory_pin">고정</string>
+  <string name="assistant_page_memory_unpin">고정 해제</string>
+  <string name="assistant_page_memory_pin_limit">고정 (한도 도달)</string>
   <string name="background_tasks_running">백그라운드 작업: %1$d개 실행 중</string>
   <string name="background_tasks_title">백그라운드 작업</string>
   <string name="background_tasks_empty">이 대화에는 백그라운드 작업이 없습니다</string>

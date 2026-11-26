@@ -1793,6 +1793,7 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="setting_model_page_memory_model_follow_fast">高速モデルと同じ</string>
   <string name="proactive_title">自発メッセージ</string>
   <string name="proactive_desc">一定間隔でモデルに「何か言うか」を尋ねます。[PASS] と返したら何も残しません。</string>
+  <string name="proactive_shared_library">同じメモリライブラリを共有するアシスタントはこのページの設定を共用します。1つ変えると他も追随します。メッセージは最後に話した会話にだけ届き、その会話のアシスタントが話します。</string>
   <string name="proactive_enable">有効にする</string>
   <string name="proactive_enable_desc">オフにすると自発メッセージは送られません</string>
   <string name="proactive_interval">実行間隔</string>
@@ -1830,6 +1831,9 @@ mDNSアドレス: .localホスト名を使用し、IPを知らなくても同じ
   <string name="assistant_page_memory_diary_expand">残り %1$d 件を表示</string>
   <string name="assistant_page_memory_diary_collapse">未注入のものを閉じる</string>
   <string name="assistant_page_memory_injected_tag">注入中</string>
+  <string name="assistant_page_memory_pin">ピン留め</string>
+  <string name="assistant_page_memory_unpin">ピン留めを解除</string>
+  <string name="assistant_page_memory_pin_limit">ピン留め（上限に達しました）</string>
   <string name="background_tasks_running">バックグラウンドタスク: %1$d件実行中</string>
   <string name="background_tasks_title">バックグラウンドタスク</string>
   <string name="background_tasks_empty">この会話にはバックグラウンドタスクはありません</string>

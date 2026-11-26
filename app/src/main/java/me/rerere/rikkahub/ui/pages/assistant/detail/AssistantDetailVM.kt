@@ -237,6 +237,12 @@ class AssistantDetailVM(
         }
     }
 
+    fun setMemoryPinned(memory: MemoryFile, pinned: Boolean) {
+        viewModelScope.launch {
+            memoryRepository.setPinned(memoryIdOf(assistant.value), memory.path, pinned)
+        }
+    }
+
     fun checkAvatarDelete(old: Assistant, new: Assistant) {
         if (old.avatar is Avatar.Image && old.avatar != new.avatar) {
             filesManager.deleteChatFiles(listOf(old.avatar.url.toUri()))

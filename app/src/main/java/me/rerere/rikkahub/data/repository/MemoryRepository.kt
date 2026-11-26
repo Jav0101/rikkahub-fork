@@ -143,11 +143,15 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
         val size = content.toByteArray().size
         val limit = MemoryFile.limitBytesOf(normalized)
         if (size > limit && size > current?.content?.toByteArray()?.size ?: 0) {
-            val hint = if (limit == MemoryFile.MAX_BYTES) {
-                "Merge duplicates and drop outdated details instead of adding more."
-            } else {
-                "Shrink it first: delete finished to-dos, outdated progress and duplicate lines. " +
-                    "If what is left is still that long, split the subject into another file."
+            val hint = when {
+                // profile 和 preferences 只许就地压缩：拆出去的内容不会再有整篇注入的待遇
+                normalized == MemoryFile.PROFILE_PATH || normalized == MemoryFile.PREFERENCES_PATH ->
+                    "Compress it in place: merge duplicate lines and drop outdated details. Do not split it."
+                limit == MemoryFile.MAX_BYTES ->
+                    "Merge duplicates and drop outdated details instead of adding more."
+                else ->
+                    "Shrink it first: delete finished to-dos, outdated progress and duplicate lines. " +
+                        "If what is left is still that long, split the subject into another file."
             }
             return MemoryWriteResult.Rejected(
                 "$normalized would exceed the ${limit / 1024}KB limit. $hint"
@@ -158,10 +162,25 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
             path = normalized,
             content = content,
             updatedAt = if (touch) System.currentTimeMillis() else current?.updatedAt ?: System.currentTimeMillis(),
+            // 写内容不改变用户的钉选；重建实体时丢掉这个字段，等于每次整理都把钉子拔了
+            pinned = current?.pinned ?: false,
         )
         memoryDAO.upsertFile(entity)
         MemoryWriteResult.Success(entity.toMemoryFile())
     }
+
+    /** 钉选或取消钉选；到 [MemoryFile.MAX_PINNED_FILES] 上限时返回 false */
+    suspend fun setPinned(assistantId: String, path: String, pinned: Boolean): Boolean =
+        writeLock.withLock {
+            val normalized = MemoryFile.normalizePath(path) ?: return@withLock false
+            val current = memoryDAO.getFile(assistantId, normalized) ?: return@withLock false
+            if (current.pinned == pinned) return@withLock true
+            if (pinned && memoryDAO.getFilesOfAssistant(assistantId).count { it.pinned } >= MemoryFile.MAX_PINNED_FILES) {
+                return@withLock false
+            }
+            memoryDAO.upsertFile(current.copy(pinned = pinned))
+            true
+        }
 
     private fun invalidPath(path: String) = MemoryWriteResult.Rejected(
         "Invalid path \"$path\". Use an absolute path ending in .md, e.g. /topics/food.md."
@@ -172,7 +191,8 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
 val Assistant.memoryId: String
     get() = if (useGlobalMemory) MemoryRepository.GLOBAL_MEMORY_ID else id.toString()
 
-private fun MemoryFileEntity.toMemoryFile() = MemoryFile(path = path, content = content, updatedAt = updatedAt)
+private fun MemoryFileEntity.toMemoryFile() =
+    MemoryFile(path = path, content = content, updatedAt = updatedAt, pinned = pinned)
 
 // 删掉的是完整一行时连换行一起去掉，不留空行
 private fun String.replaceAt(index: Int, length: Int, replacement: String): String {

@@ -13,4 +13,7 @@ data class MemoryFileEntity(
     val content: String = "",
     @ColumnInfo("updated_at")
     val updatedAt: Long = 0,
+    /** 用户钉选：每次对话都整篇注入，不靠清单和检索 */
+    @ColumnInfo(name = "pinned", defaultValue = "0")
+    val pinned: Boolean = false,
 )

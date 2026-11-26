@@ -13,6 +13,8 @@ data class MemoryFile(
     val path: String,
     val content: String,
     val updatedAt: Long,
+    /** 用户钉选：每次对话都整篇注入，不靠清单和检索 */
+    val pinned: Boolean = false,
 ) {
     val version: String by lazy { memoryVersionOf(content) }
 
@@ -83,14 +85,17 @@ data class MemoryFile(
         /** 日记所在目录；现在是压缩块，一天可以有多个文件 */
         const val DIARY_DIR = "/diary"
 
-        /** 常驻注入或系统专用的文件用这个上限；其余主题文件见 [limitBytesOf] */
+        /** 系统自己写的文件（recall、日记块）用这个上限，不受模型的写作预算约束 */
         const val MAX_BYTES = 48 * 1024
 
         /**
-         * 主题类文件的上限。正文目标 600 字（约 1.8KB），这里留一倍余量：
-         * 只拦单文件失控，不替代提示词里"超了就拆文件"的要求。
+         * 模型能写的记忆文件统一用这个上限。正文目标 600 字（约 1.8KB），这里留一倍余量：
+         * 只拦单文件失控，不替代提示词里"超了就精简"的要求。
          */
-        const val MAX_TOPIC_BYTES = 4 * 1024
+        const val MAX_MEMORY_BYTES = 4 * 1024
+
+        /** 最多钉选几个：再多清单就空了，模型反而不知道还有什么可读 */
+        const val MAX_PINNED_FILES = 10
 
         // 与 data.ai.RECALL_PATH 相同的路径；data.model 不反向依赖 data.ai，这里留一份字面量
         private const val RECALL_FILE = "/recall.md"
@@ -98,14 +103,12 @@ data class MemoryFile(
         /**
          * 这个路径适用的字节上限。
          *
-         * profile、preferences 整篇注入，日记按预算注入，recall 不注入、每轮只检索几条：
-         * 这四个都由系统自己写，保持 48KB；用户世界里的主题文件收紧到 [MAX_TOPIC_BYTES]，
-         * 超了先让模型删，删完还长再拆成另一个文件。
+         * 模型能写的记忆文件（profile、preferences、主题文件）统一到 [MAX_MEMORY_BYTES]；
+         * recall 和日记块由系统自己写，体量不受这套写作规则约束，保留 [MAX_BYTES]。
          */
         fun limitBytesOf(path: String): Int = when {
-            path == PROFILE_PATH || path == PREFERENCES_PATH -> MAX_BYTES
             path == RECALL_FILE || diaryDateOf(path) != null -> MAX_BYTES
-            else -> MAX_TOPIC_BYTES
+            else -> MAX_MEMORY_BYTES
         }
 
         private const val MAX_PATH_LENGTH = 128
@@ -177,11 +180,14 @@ fun List<MemoryFile>.groupByDirectory(): List<Pair<String, List<MemoryFile>>> =
     sortedWith(
         compareBy(
             { pinnedPathOrder.orderOf(it.path) },
+            // 钉选的紧跟 profile、preferences；它们都是每次整篇给出的那一类
+            { if (it.pinned) 0 else 1 },
             { if (it.path in trailingPaths) 1 else 0 },
             { it.path },
         )
     )
-        .groupBy { it.directory }
+        // 钉选文件不管原来在哪个目录，都并到根目录那一组去：和 profile、preferences 摆在一起
+        .groupBy { if (it.pinned) "/" else it.directory }
         .map { (directory, files) ->
             // 日记倒序：越新的越靠上。压缩块按「日期-时分秒」命名，名字倒排就是时间倒排；
             // 展开全部时，正在上下文里的那几块仍然留在顶部，不会一展开就被挤到列表末尾。

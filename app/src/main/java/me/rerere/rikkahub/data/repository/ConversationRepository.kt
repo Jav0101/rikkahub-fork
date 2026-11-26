@@ -35,6 +35,8 @@ import kotlin.uuid.Uuid
 data class ActiveConversation(
     val id: Uuid,
     val assistantId: Uuid,
+    /** 最后一条用户消息的时刻（毫秒）。整个对话里还没人说过话时为 null */
+    val lastUserMessageAt: Long? = null,
 )
 
 /** 找窗口时每个对话最多往回看几条节点：一轮两条，主动消息再占一条 */
@@ -102,10 +104,12 @@ class ConversationRepository(
         )
         if (entities.isEmpty()) return null
         val candidates = entities.map { entity ->
+            val at = lastUserMessageAt(entity.id)
             ActiveConversation(
                 id = Uuid.parse(entity.id),
                 assistantId = Uuid.parse(entity.assistantId),
-            ) to lastUserMessageAt(entity.id)
+                lastUserMessageAt = at,
+            ) to at
         }
         return pickMostRecentlyActive(candidates)
     }

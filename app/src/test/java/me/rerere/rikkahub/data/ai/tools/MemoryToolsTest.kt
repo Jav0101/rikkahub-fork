@@ -186,8 +186,8 @@ class MemoryToolsTest {
     }
 
     @Test
-    fun `topic files are capped well below the pinned files`() = runBlocking {
-        val big = "字".repeat(1500) // ≈4.5KB，超过主题文件上限，但远小于 48KB
+    fun `every writable file shares one size limit and only topics may split`() = runBlocking {
+        val big = "字".repeat(1500) // ≈4.5KB，超过统一上限
 
         val topic = call(MemoryToolNames.WRITE) {
             put("path", "/topics/big.md")
@@ -202,6 +202,9 @@ class MemoryToolsTest {
 
         assertTrue(topic.string("error")!!.contains("4KB"))
         assertTrue(topic.string("error")!!.contains("split"))
-        assertNull(profile["error"])
+        // profile 同样是 4KB，但只许就地压缩，不给拆分的建议
+        assertTrue(profile.string("error")!!.contains("4KB"))
+        assertTrue(profile.string("error")!!.contains("Compress it in place"))
+        assertFalse(profile.string("error")!!.contains("split the subject"))
     }
 }

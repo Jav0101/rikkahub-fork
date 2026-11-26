@@ -5,6 +5,7 @@ import me.rerere.rikkahub.data.db.entity.MemoryFileEntity
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.groupByDirectory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +18,39 @@ class MemoryRepositoryTest {
     private suspend fun create(path: String, content: String): MemoryFile {
         val result = repository.writeFile(assistant, path, content, MemoryRepository.NEW_FILE_VERSION)
         return (result as MemoryWriteResult.Success).file!!
+    }
+
+    @Test
+    fun `pinning survives a content write and stops at the cap`() = runBlocking {
+        val file = create("/topics/food.md", "- [stated] Likes noodles\n")
+        assertTrue(repository.setPinned(assistant, "/topics/food.md", true))
+
+        // 写内容不改变钉选
+        val written = (repository.appendToFile(assistant, "/topics/food.md", "- [stated] Likes tea", file.version)
+            as MemoryWriteResult.Success).file!!
+        assertTrue(written.pinned)
+
+        repeat(MemoryFile.MAX_PINNED_FILES - 1) { index ->
+            create("/topics/pin$index.md", "- [stated] Pin $index\n")
+            assertTrue(repository.setPinned(assistant, "/topics/pin$index.md", true))
+        }
+        create("/topics/one-more.md", "- [stated] Nope\n")
+        assertFalse(repository.setPinned(assistant, "/topics/one-more.md", true))
+
+        // 腾出一个位置就又能钉
+        assertTrue(repository.setPinned(assistant, "/topics/pin0.md", false))
+        assertTrue(repository.setPinned(assistant, "/topics/one-more.md", true))
+    }
+
+    @Test
+    fun `a pinned file is listed together with profile and preferences`() = runBlocking {
+        create("/profile.md", "- [stated] Name is Lin\n")
+        create("/topics/food.md", "- [stated] Likes noodles\n")
+        repository.setPinned(assistant, "/topics/food.md", true)
+
+        val you = repository.getFiles(assistant).groupByDirectory().first { it.first == "/" }.second
+
+        assertEquals(listOf(MemoryFile.PROFILE_PATH, "/topics/food.md"), you.map { it.path })
     }
 
     @Test
@@ -108,9 +142,10 @@ class MemoryRepositoryTest {
 
     @Test
     fun `oversized content and invalid paths are rejected`() = runBlocking {
-        val tooLarge = repository.writeFile(assistant, "/profile.md", "a".repeat(MemoryFile.MAX_BYTES + 1))
+        val tooLarge =
+            repository.writeFile(assistant, "/profile.md", "a".repeat(MemoryFile.MAX_MEMORY_BYTES + 1))
         val topicTooLarge =
-            repository.writeFile(assistant, "/topics/big.md", "a".repeat(MemoryFile.MAX_TOPIC_BYTES + 1))
+            repository.writeFile(assistant, "/topics/big.md", "a".repeat(MemoryFile.MAX_MEMORY_BYTES + 1))
         val notMarkdown = repository.writeFile(assistant, "/topics/food.txt", "content")
         val traversal = repository.writeFile(assistant, "/topics/../profile.md", "content")
 

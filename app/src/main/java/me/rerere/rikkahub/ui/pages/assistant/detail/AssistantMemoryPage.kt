@@ -8,6 +8,8 @@ import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Delete01
+import me.rerere.hugeicons.stroke.Pin
+import me.rerere.hugeicons.stroke.PinOff
 import me.rerere.hugeicons.stroke.Settings03
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -165,6 +167,7 @@ fun AssistantMemoryPage(id: String) {
                         onOrganizeMemory = { vm.organizeMemory() },
                         onOpenMemory = { path -> navController.navigate(Screen.MemoryFile(vm.memoryId, path)) },
                         onDeleteMemory = { vm.deleteMemory(it) },
+                        onTogglePinned = { vm.setMemoryPinned(it, !it.pinned) },
                         onOpenSettings = {
                             scope.launch { pagerState.animateScrollToPage(MemoryTab.SETTINGS.ordinal) }
                         },
@@ -416,10 +419,12 @@ private fun MemoryFilesTab(
     onOrganizeMemory: () -> Unit,
     onOpenMemory: (path: String) -> Unit,
     onDeleteMemory: (MemoryFile) -> Unit,
+    onTogglePinned: (MemoryFile) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     var pendingDeleteMemory by remember { mutableStateOf<MemoryFile?>(null) }
     val memoryGroups = remember(memories) { memories.groupByDirectory() }
+    val pinnedCount = memories.count { it.pinned }
     // 这次请求真正会进上下文的块。日记分组默认只列它们，其余折叠——
     // 二十几天的块全铺开能占好几屏，而平时要看的只有「现在说给她听的是什么」
     val injectedPaths = remember(memories) {
@@ -532,23 +537,61 @@ private fun MemoryFilesTab(
                             null
                         },
                         trailingContent = {
+                            // profile 和 preferences 本来就整篇注入，没有钉不钉这回事
+                            val pinnable = memory.path != MemoryFile.PROFILE_PATH &&
+                                memory.path != MemoryFile.PREFERENCES_PATH
                             ItemActionMenu(
-                                actions = listOf(
-                                    ItemAction(
-                                        text = stringResource(R.string.delete),
-                                        icon = HugeIcons.Delete01,
-                                        destructive = true,
-                                        onClick = { pendingDeleteMemory = memory },
-                                    ),
-                                )
+                                actions = buildList {
+                                    if (pinnable) {
+                                        add(
+                                            ItemAction(
+                                                text = stringResource(
+                                                    when {
+                                                        memory.pinned -> R.string.assistant_page_memory_unpin
+                                                        pinnedCount >= MemoryFile.MAX_PINNED_FILES ->
+                                                            R.string.assistant_page_memory_pin_limit
+                                                        else -> R.string.assistant_page_memory_pin
+                                                    }
+                                                ),
+                                                icon = if (memory.pinned) HugeIcons.PinOff else HugeIcons.Pin,
+                                                // 钉满之后还能取消，只是不能再加新的
+                                                enabled = memory.pinned ||
+                                                    pinnedCount < MemoryFile.MAX_PINNED_FILES,
+                                                onClick = { onTogglePinned(memory) },
+                                            )
+                                        )
+                                    }
+                                    add(
+                                        ItemAction(
+                                            text = stringResource(R.string.delete),
+                                            icon = HugeIcons.Delete01,
+                                            destructive = true,
+                                            onClick = { pendingDeleteMemory = memory },
+                                        )
+                                    )
+                                }
                             )
                         },
                         headlineContent = {
-                            Text(
-                                text = memory.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                // 钉选的文件每轮都整篇进上下文，给它一个和「注入中」同级的提示
+                                if (memory.pinned) {
+                                    Icon(
+                                        imageVector = HugeIcons.Pin,
+                                        contentDescription = stringResource(R.string.assistant_page_memory_pin),
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Text(
+                                    text = memory.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         },
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

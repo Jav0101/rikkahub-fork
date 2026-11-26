@@ -23,11 +23,19 @@ private val MEMORY_WRITE_FORMAT = """
 
     一个文件一个主题，分三类。
 
-    - /profile.md：用户是谁。稳定的背景和硬事实：长期处境、重要经历、关系的基本盘、红线、几个月后仍然成立的东西。不是单次事件，不是情绪，不是只属于某一次对话的内容。三百字以内。
+    - /profile.md：用户是谁。稳定的背景和硬事实：长期处境、重要经历、关系的基本盘、红线、几个月后仍然成立的东西。不是单次事件，不是情绪，不是只属于某一次对话的内容。
     - /preferences.md：用户想从你这里得到什么：希望你怎么回答、说话习惯、明确的忌讳、情绪上需要什么。不是一次性的对话内容。兴趣爱好不放这里。
-    - /topics/<slug>.md：用户世界里其余稳定的东西——不是每段对话都要用、但以后话题出现时会被问起的事实。一个文件一个主题，正文保持在 600 字左右。超了先删：删掉已完成的、被取代的、不再成立的，合并互相重复的行。剩下的内容仍然太长，才把这个主题拆到另一个文件。路径随意（topics/、people/、areas/，怎么合适怎么来）。以后会打交道的人放这里，写清他和用户的关系、两人在做什么。正文优先用结构（见下）；文件已经有自己的形状，就跟着它走，不要为了统一而重排。
+    - /topics/<slug>.md：用户世界里其余稳定的东西——不是每段对话都要用、但以后话题出现时会被问起的事实。一个文件一个主题。路径随意（topics/、people/、areas/，怎么合适怎么来）。以后会打交道的人放这里，写清他和用户的关系、两人在做什么。正文优先用结构（见下）；文件已经有自己的形状，就跟着它走，不要为了统一而重排。
 
-    /profile.md 和 /preferences.md 每次对话开头整篇给你，其余文件只给清单。
+    ## 多长
+
+    正文目标 600 字左右，上限 1300 字。
+
+    超了只做一件事：精简。删掉已完成的、被取代的、不再成立的，合并说同一件事的几行，把啰嗦的表述收紧。
+
+    /profile.md、/preferences.md 和钉选的文件（<pinned>）不拆：再长也不许分成新文件，也不许把内容挪到别的文件。
+
+    其余文件精简完仍然过长，才把这个主题拆到另一个文件。
 
     description 和 aliases 决定这个文件以后能不能被找到：清单里只有这两样。新建文件之前先看清单里的 aliases，对上了就写进已有的文件并补一个别名。
 
@@ -87,7 +95,7 @@ private val MEMORY_WRITE_FORMAT = """
     - 不再成立的就删掉：已完成的事项、放弃的计划、被后来的话取代的进度记录。历史是留给用户的长期事实的，不是留给项目状态的。
     - 稳定的长期事实发生变化时保留历史：「在基础设施组（之前在搜索组）」。
     - 改动让 description 变得不准，就在同一次改动里修好。
-    - 文件超过约 1300 字会被拒绝写入。先把它改小——删掉已完成的、过时的、重复的行——剩下的内容仍然这么长，才把这个主题拆到另一个文件。
+    - 文件超过 1300 字会被拒绝写入。先按「多长」精简；profile、preferences 和钉选文件到此为止，其余文件仍超才拆。
 """.trimIndent()
 
 // 只有后台整理需要：一条事实该进文件还是召回库
@@ -166,7 +174,7 @@ private val MEMORY_SYSTEM_RULES = """
     - If a question touches the user's own world (their projects, plans, people they have mentioned, a decision they are weighing) and the listing has a file whose description is relevant, call memory_read before answering. When you need several files, pass all the paths in one call.
     - Do not read for general questions anyone might ask, even when a file's topic is close.
     - Before saying "I don't know anything about X", read the files that could be relevant.
-    - profile and preferences are handed to you in full at the start of every conversation; do not read them again. Their version attribute can be passed as if_version directly. The diary reaches you the same way and has no read tool.
+    - profile, preferences and pinned files are above in full; pass their version attribute as if_version directly. The diary reaches you the same way and has no read tool.
 
     ## When to write
 
@@ -199,7 +207,7 @@ private val MEMORY_CONSOLIDATION_WORKFLOW = """
     1. List what the user said in <new_turns> that is worth keeping — what they did, ate, went to or bought; what they thought of something; a passing state of body or mood; anything decided or promised. Only what the user said; the assistant's lines just frame it.
     2. Drop anything the files already have. A rephrasing counts as already there.
     3. Split the rest with one question: will this still hold in a month? Yes -> a file. No -> /recall.md. A plan that settles within the week belongs in /recall.md; one that will take weeks belongs in a file. When it looks like both, put it in the file.
-    4. For existing files: memory_read first, then memory_str_replace or memory_append. For new files: memory_write with if_version="new". The version attribute on profile and preferences can be passed as if_version directly.
+    4. For existing files: memory_read first, then memory_str_replace or memory_append. For new files: memory_write with if_version="new". profile, preferences and pinned files are above in full; pass their version attribute as if_version directly.
     5. Only touch files you are adding new facts to. While you are in such a file you may also merge lines that say the same thing, correct lines the new turns made outdated, and delete what is finished or no longer true. Leave every other file alone. Then put the short-lived facts into /recall.md with one memory_append call, if_version passed as an empty string. /recall.md is the exception to the merge-and-fix licence: that file is append-only, never rewritten or pruned.
 
     ## Reading the turns
@@ -221,10 +229,12 @@ private val MEMORY_FULL_REVIEW_PROMPT = """
     ## Full review
 
     The user asked for the whole store to be organized. After handling the new turns (there may be none), read every file in memory_listing (memory_read takes up to 20 paths per call) and tidy the store:
-    - Size first: a topic file over roughly 600 characters is the first thing to fix. Cut it back by deleting what is finished, superseded or no longer true, and by merging lines that repeat each other. Split the subject into another file only when what is left is still too long.
-    - A topic file still over roughly 600 characters when you are done is only acceptable if every remaining line is still true.
+    - Size first: any file well over roughly 600 characters is the first thing to fix. Cut it back by deleting what is finished, superseded or no longer true, and by merging lines that repeat each other. Aim for 600; 1300 is the ceiling.
+    - A file still over roughly 600 characters when you are done is acceptable only if every remaining line is still true and the file stays under 1300.
+    - profile.md, preferences.md and pinned files are above in full and are yours to edit. Never split them and move nothing out of them: compress in place by merging duplicate lines and dropping what is finished or superseded.
+    - Only the other files may be split, and only when they are still too long after tightening.
     - Merge lines that say the same thing, within a file and across files.
-    - Move lines that sit in the wrong file to the file for their domain.
+    - Move lines that sit in the wrong file to the file for their domain — never out of profile.md, preferences.md or a pinned file.
     - Fix a description or aliases that no longer match the file's content.
     - Delete what is finished or no longer true: shipped to-dos, dropped plans, progress notes a later line replaced.
 
@@ -295,6 +305,10 @@ internal fun buildProactiveMemoryPrompt(files: List<MemoryFile>): String = build
     appendPinnedFile("profile", files.find { it.path == MemoryFile.PROFILE_PATH })
     appendLine()
     appendPinnedFile("preferences", files.find { it.path == MemoryFile.PREFERENCES_PATH })
+    pinnedMemories(files).forEach { file ->
+        appendLine()
+        appendPinnedMemory(file)
+    }
     val newest = files.mapNotNull { MemoryBlock.parse(it) }
         .maxWithOrNull(compareBy({ it.date }, { it.name }))
     if (newest != null && newest.summary.isNotBlank()) {
@@ -342,11 +356,16 @@ private fun StringBuilder.appendMemoryState(
     appendPinnedFile("profile", files.find { it.path == MemoryFile.PROFILE_PATH })
     appendLine()
     appendPinnedFile("preferences", files.find { it.path == MemoryFile.PREFERENCES_PATH })
+    pinnedMemories(files).forEach { file ->
+        appendLine()
+        appendPinnedMemory(file)
+    }
     appendLine()
     appendLine("<memory_listing>")
     val listed = files.filter {
         it.path != MemoryFile.PROFILE_PATH &&
             it.path != MemoryFile.PREFERENCES_PATH &&
+            !it.pinned &&
             it.path != RECALL_PATH &&
             !it.isDiary
     }
@@ -377,6 +396,18 @@ private fun StringBuilder.appendPinnedFile(tag: String, file: MemoryFile?) {
     appendLine("<$tag version=\"${file?.version ?: MemoryRepository.NEW_FILE_VERSION}\">")
     appendLine(file?.content?.trim().orEmpty().ifEmpty { "(empty)" })
     appendLine("</$tag>")
+}
+
+/** 用户钉选、每次都要整篇给的文件；profile 和 preferences 已经单独给过，这里不重复 */
+private fun pinnedMemories(files: List<MemoryFile>) = files.filter {
+    it.pinned && it.path != MemoryFile.PROFILE_PATH && it.path != MemoryFile.PREFERENCES_PATH
+}
+
+/** 钉选文件带上路径：上面那两个标签名就是路径，这个不是 */
+private fun StringBuilder.appendPinnedMemory(file: MemoryFile) {
+    appendLine("<pinned path=\"${file.path}\" version=\"${file.version}\">")
+    appendLine(file.content.trim().ifEmpty { "(empty)" })
+    appendLine("</pinned>")
 }
 
 /** 每轮对话末尾注入的召回块：synthetic user 消息，背景资料而非她发言，UI 不显示 */

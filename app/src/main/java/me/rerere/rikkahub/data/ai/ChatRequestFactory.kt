@@ -292,10 +292,20 @@ class ChatRequestFactory(
             policy = turn.settings.retryPolicy(),
             onRetry = { Log.w(TAG, "Proactive request failed, retrying in ${it.delay}", it.cause) },
         ) {
+            // 走流式：有的网关只放了流式入口，非流式直接 400；
+            // 顺带也不会因为整段生成太久被前置代理掐超时。过程不展示，收完再用
+            val handler = StreamChunkHandler(params.model)
+            var streamed = listOf(
+                UIMessage(
+                    role = MessageRole.ASSISTANT,
+                    parts = emptyList(),
+                    modelId = params.model.id,
+                )
+            )
             usageRecorder.wrap(
                 providerManager.getProviderByType(turn.providerSetting),
                 UsageTag(UsageSource.PROACTIVE, turn.assistant.id, turn.conversationId),
-            ).generateText(
+            ).streamText(
                 providerSetting = turn.providerSetting,
                 messages = requestMessages + UIMessage.user(instruction),
                 // 有的中转站关不掉思考，800 给思考和正文留出余量；助手自己配得更小就听助手的。
@@ -303,6 +313,15 @@ class ChatRequestFactory(
                 params = params.copy(
                     maxTokens = minOf(params.maxTokens ?: PROACTIVE_MAX_TOKENS, PROACTIVE_MAX_TOKENS),
                 ),
+            ).collect { chunk ->
+                streamed = handler.handle(streamed, chunk)
+            }
+            val message = streamed.last()
+            TextGenerationResult(
+                id = Uuid.random().toString(),
+                model = params.model.modelId,
+                message = message,
+                usage = message.usage,
             )
         }
     }

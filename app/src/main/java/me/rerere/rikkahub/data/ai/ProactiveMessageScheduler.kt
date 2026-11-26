@@ -11,20 +11,17 @@ import androidx.work.workDataOf
 import java.time.Duration
 import java.time.LocalTime
 import kotlin.random.Random
-import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toInstant
-import me.rerere.ai.core.MessageRole
+import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.model.Assistant
-import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.ProactiveMessageWorker
 
@@ -35,6 +32,9 @@ private const val MAX_INTERVAL_MINUTES = 7 * 24 * 60
 
 /** 用户最近发言不到这么多分钟就不打扰：硬闸门，不交给模型自己判断 */
 internal const val PROACTIVE_USER_IDLE_MINUTES = 5L
+
+/** 最近活跃的那个窗口超过这么久没碰过，整个库就不再开口：三天前的对话突然冒一句像闹鬼 */
+internal const val PROACTIVE_TARGET_MAX_IDLE_MINUTES = 3L * 24 * 60
 
 /** 一次触发的间隔配置。用户改了 N/M 就用它判断要不要重排 */
 internal data class ProactiveSchedule(
@@ -57,10 +57,14 @@ internal data class ProactiveSchedule(
 }
 
 /**
- * 安排主动消息的触发：每隔 N~M 分钟（随机）叫一次模型，问它要不要开口。
+ * 安排主动消息的触发：每个记忆库一条倒计时，每隔 N~M 分钟（随机）叫一次模型，问它要不要开口。
  *
  * 排期交给 WorkManager 的一次性任务，跑完自己排下一次。这样进程被杀、手机重启之后
  * 都还能接上，也不需要一直挂着前台服务。
+ *
+ * 为什么是"每个库一条"而不是"每个助手一条"：同库的助手开关和间隔是同步的，
+ * 各排一份只会在同一段时间里响好几次。而消息投给库里最近活跃的那个窗口，
+ * 由那个窗口的助手开口——人在跟谁聊，就是谁可能插一句。
  *
  * 不看对话是否沉默——周期到了就问，说不说是模型的事。
  */
@@ -73,8 +77,8 @@ class ProactiveMessageScheduler(
 ) {
     private val workManager get() = WorkManager.getInstance(context)
 
-    // 上一次同步时的配置，用来分辨"进程刚起来"和"用户真的改了设置"
-    private var known: Map<Uuid, ProactiveSchedule> = emptyMap()
+    // 上一次同步时的配置，用来分辨"进程刚起来"和"用户真的改了设置"。键是记忆库
+    private var known: Map<String, ProactiveSchedule> = emptyMap()
     private var started = false
 
     /** 应用启动时叫一次：补上被强杀/重启后丢掉的任务，之后跟着设置变化走 */
@@ -83,11 +87,7 @@ class ProactiveMessageScheduler(
         started = true
         scope.launch {
             settingsStore.settingsFlow
-                .map { settings ->
-                    settings.assistants
-                        .filter { it.enableProactiveMessage }
-                        .associate { it.id to ProactiveSchedule.of(it) }
-                }
+                .map { it.proactiveLibraries() }
                 .distinctUntilChanged()
                 .collect { sync(it) }
         }
@@ -105,14 +105,19 @@ class ProactiveMessageScheduler(
         val assistant = settingsStore.settingsFlow.value.assistants
             .find { it.id == assistantId } ?: return
         if (!assistant.enableProactiveMessage) return
-        enqueue(assistantId, ProactiveSchedule.of(assistant), ExistingWorkPolicy.REPLACE)
+        // 排的是整个库的那条倒计时：跟谁说话都算"这个库刚被用过"
+        enqueue(assistant.memoryId, ProactiveSchedule.of(assistant), ExistingWorkPolicy.REPLACE)
     }
 
     /** Worker 到点：判断免打扰、跑一次，然后排下一次 */
-    suspend fun onTriggered(assistantId: Uuid) {
-        val assistant = settingsStore.awaitLoaded().assistants.find { it.id == assistantId }
-        if (assistant == null || !assistant.enableProactiveMessage) {
-            cancel(assistantId)
+    suspend fun onTriggered(memoryId: String) {
+        val settings = settingsStore.awaitLoaded()
+        // 同库的开关是同步的；取开着的那一个，既能拿到参数，也兼容同步之前的旧数据
+        val assistant = settings.assistants
+            .filter { it.memoryId == memoryId }
+            .firstOrNull { it.enableProactiveMessage }
+        if (assistant == null) {
+            cancel(memoryId)
             return
         }
         val schedule = ProactiveSchedule.of(assistant)
@@ -122,7 +127,7 @@ class ProactiveMessageScheduler(
             if (isInDnd(now, window.first, window.second)) {
                 // 免打扰期间不打扰，但也不能让链条断掉：排到结束后再错开一个间隔
                 val delay = minutesUntilDndEnd(now, window.first, window.second) + schedule.nextDelayMinutes()
-                enqueue(assistantId, schedule, ExistingWorkPolicy.REPLACE, delay)
+                enqueue(memoryId, schedule, ExistingWorkPolicy.REPLACE, delay)
                 return
             }
             // 免打扰刚结束：把这一轮重新锚到结束时刻上再等一个间隔。
@@ -130,29 +135,29 @@ class ProactiveMessageScheduler(
             // 只看「现在在不在免打扰里」会让它当场补发——用户设的间隔就白设了
             val cooldown = dndCooldownMinutes(now, window.first, window.second, schedule)
             if (cooldown != null) {
-                enqueue(assistantId, schedule, ExistingWorkPolicy.REPLACE, cooldown)
+                enqueue(memoryId, schedule, ExistingWorkPolicy.REPLACE, cooldown)
                 return
             }
         }
         try {
-            chatService.proactiveTick(assistantId)
+            chatService.proactiveTick(memoryId)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            Log.w(TAG, "Proactive tick failed for $assistantId", e)
+            Log.w(TAG, "Proactive tick failed for $memoryId", e)
         } finally {
-            enqueue(assistantId, schedule, ExistingWorkPolicy.REPLACE, schedule.nextDelayMinutes())
+            enqueue(memoryId, schedule, ExistingWorkPolicy.REPLACE, schedule.nextDelayMinutes())
         }
     }
 
-    private fun sync(enabled: Map<Uuid, ProactiveSchedule>) {
+    private fun sync(enabled: Map<String, ProactiveSchedule>) {
         // 关掉的取消任务
         (known.keys - enabled.keys).forEach(::cancel)
-        enabled.forEach { (id, schedule) ->
-            val previous = known[id]
+        enabled.forEach { (memoryId, schedule) ->
+            val previous = known[memoryId]
             when {
                 // 进程刚起来：已经排好的别重置，否则每次开应用都会把倒计时推后
-                previous == null -> enqueue(id, schedule, ExistingWorkPolicy.KEEP)
-                previous != schedule -> enqueue(id, schedule, ExistingWorkPolicy.REPLACE)
+                previous == null -> enqueue(memoryId, schedule, ExistingWorkPolicy.KEEP)
+                previous != schedule -> enqueue(memoryId, schedule, ExistingWorkPolicy.REPLACE)
                 else -> Unit
             }
         }
@@ -160,7 +165,7 @@ class ProactiveMessageScheduler(
     }
 
     private fun enqueue(
-        assistantId: Uuid,
+        memoryId: String,
         schedule: ProactiveSchedule,
         policy: ExistingWorkPolicy,
         delayMinutes: Long = schedule.nextDelayMinutes(),
@@ -172,16 +177,16 @@ class ProactiveMessageScheduler(
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
             )
-            .setInputData(workDataOf(ProactiveMessageWorker.KEY_ASSISTANT_ID to assistantId.toString()))
+            .setInputData(workDataOf(ProactiveMessageWorker.KEY_MEMORY_ID to memoryId))
             .build()
-        workManager.enqueueUniqueWork(workName(assistantId), policy, request)
+        workManager.enqueueUniqueWork(workName(memoryId), policy, request)
     }
 
-    private fun cancel(assistantId: Uuid) {
-        workManager.cancelUniqueWork(workName(assistantId))
+    private fun cancel(memoryId: String) {
+        workManager.cancelUniqueWork(workName(memoryId))
     }
 
-    private fun workName(assistantId: Uuid) = "proactive:$assistantId"
+    private fun workName(memoryId: String) = "proactive-lib:$memoryId"
 }
 
 /** 免打扰：支持跨零点；起止相同视为没开 */
@@ -238,17 +243,20 @@ internal fun Assistant.dndWindow(): Pair<LocalTime, LocalTime>? {
 }
 
 /**
- * 用户最近一次发言距今多少分钟；没有任何用户消息时返回 null。
+ * 这个窗口现在能不能开口。
  *
- * 传进来的是候选对话列表而不是单个对话：人可能在另一个对话里正聊着，这边的定时器
- * 同样不该冒出来。每个对话只取最后一条用户消息，不用扫全部历史。
+ * 两个方向都得挡：刚说过话不打扰（人可能还在这个对话里），太久没动静也不打扰
+ * （三天没碰过的对话，突然冒一句像闹鬼）。都不交给模型判断——它看不到"对方正在输入"。
  */
-internal fun List<Conversation>.minutesSinceLatestUserMessage(
-    now: Instant,
-    timeZone: TimeZone,
-): Long? = mapNotNull { conversation ->
-    conversation.messageNodes
-        .lastOrNull { it.currentMessage.role == MessageRole.USER }
-        ?.currentMessage
-        ?.createdAt
-}.maxOrNull()?.let { (now - it.toInstant(timeZone)).inWholeMinutes }
+internal fun proactiveIdleAllows(idleMinutes: Long): Boolean =
+    idleMinutes >= PROACTIVE_USER_IDLE_MINUTES && idleMinutes < PROACTIVE_TARGET_MAX_IDLE_MINUTES
+
+/** 每个记忆库一条倒计时。键是记忆库，同库的助手共用一套开关和间隔 */
+internal fun Settings.proactiveLibraries(): Map<String, ProactiveSchedule> =
+    assistants.groupBy { it.memoryId }
+        .mapNotNull { (memoryId, group) ->
+            // 同步之后同库的开关是一致的，取谁问都一样；取开着的那一个是为了兼容同步之前的旧数据
+            val source = group.firstOrNull { it.enableProactiveMessage } ?: return@mapNotNull null
+            memoryId to ProactiveSchedule.of(source)
+        }
+        .toMap()

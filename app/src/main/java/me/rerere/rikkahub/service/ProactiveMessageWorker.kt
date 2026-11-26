@@ -3,7 +3,6 @@ package me.rerere.rikkahub.service
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import kotlin.uuid.Uuid
 import me.rerere.rikkahub.data.ai.ProactiveMessageScheduler
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
@@ -20,13 +19,14 @@ class ProactiveMessageWorker(
 ) : CoroutineWorker(appContext, params), KoinComponent {
 
     override suspend fun doWork(): Result {
-        val raw = inputData.getString(KEY_ASSISTANT_ID) ?: return Result.success()
-        val assistantId = runCatching { Uuid.parse(raw) }.getOrNull() ?: return Result.success()
-        get<ProactiveMessageScheduler>().onTriggered(assistantId)
+        // 按记忆库排任务：同库的助手共用一套开关和间隔，各排一份只会在同一段时间里响好几次。
+        // 升级前留下的旧任务带的是助手 id，这里读不到就直接作废——新版本启动时会按库重排
+        val memoryId = inputData.getString(KEY_MEMORY_ID) ?: return Result.success()
+        get<ProactiveMessageScheduler>().onTriggered(memoryId)
         return Result.success()
     }
 
     companion object {
-        const val KEY_ASSISTANT_ID = "assistant_id"
+        const val KEY_MEMORY_ID = "memory_id"
     }
 }

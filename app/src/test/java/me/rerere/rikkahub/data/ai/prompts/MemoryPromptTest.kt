@@ -51,6 +51,24 @@ class MemoryPromptTest {
     }
 
     @Test
+    fun `a pinned file is injected in full and leaves the listing`() {
+        val pinned = food.copy(pinned = true)
+        val prompt = buildMemoryPrompt(listOf(profile, pinned), today)
+
+        assertTrue(prompt.contains("<pinned path=\"/topics/food.md\" version=\"${pinned.version}\">"))
+        assertTrue(prompt.contains("Allergic to peanuts"))
+        assertFalse(prompt.block("memory_listing").contains("/topics/food.md"))
+    }
+
+    @Test
+    fun `profile is not injected twice when it is also marked pinned`() {
+        val prompt = buildMemoryPrompt(listOf(profile.copy(pinned = true)), today)
+
+        assertFalse(prompt.contains("<pinned path=\"/profile.md\""))
+        assertTrue(prompt.contains("<profile version="))
+    }
+
+    @Test
     fun `missing files are shown as empty and creatable`() {
         val prompt = buildMemoryPrompt(emptyList(), today)
 

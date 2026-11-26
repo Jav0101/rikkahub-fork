@@ -1791,6 +1791,7 @@
   <string name="setting_model_page_memory_model_follow_fast">نفس النموذج السريع</string>
   <string name="proactive_title">رسائل تلقائية</string>
   <string name="proactive_desc">يسأل النموذج على فترات عشوائية إن كان يريد أن يقول شيئًا. إذا رد بـ [PASS] فلا يُحفظ شيء.</string>
+  <string name="proactive_shared_library">المساعدون الذين يتشاركون مكتبة ذاكرة واحدة يتشاركون كل إعدادات هذه الصفحة؛ تغيير أحدها يسري على الباقي. تُرسل الرسالة إلى المحادثة التي تحدثت فيها آخر مرة فقط، ويتحدث فيها مساعد تلك المحادثة.</string>
   <string name="proactive_enable">تفعيل</string>
   <string name="proactive_enable_desc">إيقاف جميع الرسائل التلقائية</string>
   <string name="proactive_interval">الفاصل الزمني</string>
@@ -1828,6 +1829,9 @@
   <string name="assistant_page_memory_diary_expand">عرض %1$d أخرى</string>
   <string name="assistant_page_memory_diary_collapse">طي البقية</string>
   <string name="assistant_page_memory_injected_tag">في السياق</string>
+  <string name="assistant_page_memory_pin">تثبيت</string>
+  <string name="assistant_page_memory_unpin">إلغاء التثبيت</string>
+  <string name="assistant_page_memory_pin_limit">تثبيت (تم بلوغ الحد)</string>
   <string name="background_tasks_running">المهام في الخلفية: %1$d قيد التشغيل</string>
   <string name="background_tasks_title">المهام في الخلفية</string>
   <string name="background_tasks_empty">لا توجد مهام خلفية في هذه المحادثة</string>

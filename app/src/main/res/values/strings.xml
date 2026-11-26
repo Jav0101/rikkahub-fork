@@ -1593,6 +1593,9 @@
   <string name="assistant_page_memory_diary_expand">Show %1$d more</string>
   <string name="assistant_page_memory_diary_collapse">Collapse the rest</string>
   <string name="assistant_page_memory_injected_tag">In context</string>
+  <string name="assistant_page_memory_pin">Pin</string>
+  <string name="assistant_page_memory_unpin">Unpin</string>
+  <string name="assistant_page_memory_pin_limit">Pin (limit reached)</string>
   <string name="assistant_page_memory_dream_no_backlog">No compressed blocks waiting</string>
   <string name="assistant_page_memory_dream_failed">Dreaming failed: %s</string>
   <string name="assistant_page_memory_dream_no_changes">Nothing new to remember</string>
@@ -1846,6 +1849,7 @@
   <string name="setting_model_page_memory_model_follow_fast">Same as fast model</string>
   <string name="proactive_title">Proactive messages</string>
   <string name="proactive_desc">Asks the model at a random interval whether it wants to say something. If it replies [PASS], nothing is saved.</string>
+  <string name="proactive_shared_library">Assistants sharing a memory library share all of this — change one and the rest follow. Messages go to whichever of their conversations you last spoke in, and are spoken by that conversation\'s assistant.</string>
   <string name="proactive_enable">Enable</string>
   <string name="proactive_enable_desc">Turns off all proactive messages</string>
   <string name="proactive_interval">Interval</string>

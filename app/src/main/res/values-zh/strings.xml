@@ -1604,6 +1604,9 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_memory_diary_expand">展开其余 %1$d 块</string>
   <string name="assistant_page_memory_diary_collapse">收起未注入的块</string>
   <string name="assistant_page_memory_injected_tag">注入中</string>
+  <string name="assistant_page_memory_pin">钉选</string>
+  <string name="assistant_page_memory_unpin">取消钉选</string>
+  <string name="assistant_page_memory_pin_limit">钉选（已达上限）</string>
   <string name="assistant_page_memory_dream_no_backlog">没有待整理的压缩块</string>
   <string name="assistant_page_memory_dream_failed">做梦失败：%s</string>
   <string name="assistant_page_memory_dream_no_changes">没有新的内容需要记住</string>
@@ -1849,6 +1852,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_model_page_memory_model_follow_fast">跟随快速模型</string>
   <string name="proactive_title">主动消息</string>
   <string name="proactive_desc">每隔一段时间问一次模型要不要开口，回 [PASS] 就什么都不留。</string>
+  <string name="proactive_shared_library">同一个记忆库里的助手共用这一整页设置，改一个，其余的跟着变。消息只投给你最后说话的那个对话，由那个对话的助手开口。</string>
   <string name="proactive_enable">开启</string>
   <string name="proactive_enable_desc">关掉后不再有任何主动消息</string>
   <string name="proactive_interval">触发间隔</string>

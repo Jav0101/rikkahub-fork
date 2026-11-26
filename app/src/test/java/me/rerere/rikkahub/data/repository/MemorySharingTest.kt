@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.repository
 
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -156,5 +157,104 @@ class MemorySharingTest {
 
         assertFalse(updated.byName("a").autoConsolidateMemory)
         assertFalse(updated.byName("b").autoConsolidateMemory)
+    }
+
+    // ---- 主动消息：整库一套节奏 ----
+
+    @Test
+    fun `turning proactive messages on for one assistant turns them on for the whole library`() {
+        val a = assistant("a")
+        val b = assistant("b")
+        val settings = Settings(assistants = listOf(a, b))
+
+        val updated = settings.withSharedMemoryPolicy(a.copy(enableProactiveMessage = true))
+
+        assertTrue(updated.byName("a").enableProactiveMessage)
+        // 每个库只有一条倒计时、消息投给最近活跃的窗口，开关分裂就没法解释"谁开着算数"
+        assertTrue(updated.byName("b").enableProactiveMessage)
+    }
+
+    @Test
+    fun `changing the interval on one assistant changes it for the whole library`() {
+        val a = assistant("a")
+        val b = assistant("b")
+        val settings = Settings(assistants = listOf(a, b))
+
+        val updated = settings.withSharedMemoryPolicy(
+            a.copy(proactiveIntervalMinutes = 30, proactiveIntervalMaxMinutes = 60)
+        )
+
+        assertEquals(30, updated.byName("b").proactiveIntervalMinutes)
+        assertEquals(60, updated.byName("b").proactiveIntervalMaxMinutes)
+    }
+
+    @Test
+    fun `dnd usage and weather follow the library too`() {
+        val a = assistant("a")
+        val b = assistant("b")
+        val settings = Settings(assistants = listOf(a, b))
+
+        val updated = settings.withSharedMemoryPolicy(
+            a.copy(
+                proactiveDndStart = "22:30",
+                proactiveDndEnd = "06:30",
+                proactiveIncludeUsage = false,
+                proactiveWeather = true,
+                proactiveWeatherPlace = "hangzhou",
+            )
+        )
+
+        val sibling = updated.byName("b")
+        assertEquals("22:30", sibling.proactiveDndStart)
+        assertEquals("06:30", sibling.proactiveDndEnd)
+        assertFalse(sibling.proactiveIncludeUsage)
+        assertTrue(sibling.proactiveWeather)
+        assertEquals("hangzhou", sibling.proactiveWeatherPlace)
+    }
+
+    @Test
+    fun `weather quota counters stay on the assistant that actually spoke`() {
+        val a = assistant("a")
+        val b = assistant("b")
+        val settings = Settings(assistants = listOf(a, b))
+
+        val updated = settings.withSharedMemoryPolicy(
+            a.copy(proactiveWeatherLastAt = 123L, proactiveWeatherDay = "2026-11-25", proactiveWeatherCount = 2)
+        )
+
+        // 额度是运行状态：B 没开口过，不该因为 A 发了一次就以为自己今天已经带过天气
+        assertEquals(0L, updated.byName("b").proactiveWeatherLastAt)
+        assertEquals(0, updated.byName("b").proactiveWeatherCount)
+    }
+
+    @Test
+    fun `proactive settings do not leak into another library`() {
+        val a = assistant("a", global = true)
+        val b = assistant("b", global = true)
+        val solo = assistant("solo", global = false)
+        val settings = Settings(assistants = listOf(a, b, solo))
+
+        val updated = settings.withSharedMemoryPolicy(a.copy(enableProactiveMessage = true))
+
+        assertTrue(updated.byName("b").enableProactiveMessage)
+        assertFalse(updated.byName("solo").enableProactiveMessage)
+    }
+
+    @Test
+    fun `legacy mixed state unifies proactive messages with any-on-wins`() {
+        val off = assistant("off")
+        val on = assistant("on").copy(
+            enableProactiveMessage = true,
+            proactiveIntervalMinutes = 40,
+            proactiveIntervalMaxMinutes = 80,
+        )
+        val settings = Settings(assistants = listOf(off, on))
+
+        val unified = settings.withUnifiedMemoryPolicy()
+
+        assertTrue(unified.byName("off").enableProactiveMessage)
+        // 参数跟着开着的那个人：关掉的那个用的是默认值，照搬会把整库的间隔改掉
+        assertEquals(40, unified.byName("off").proactiveIntervalMinutes)
+        assertEquals(80, unified.byName("off").proactiveIntervalMaxMinutes)
     }
 }
