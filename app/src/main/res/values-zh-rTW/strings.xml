@@ -1595,6 +1595,8 @@
   <string name="assistant_page_memory_injection_digested">已整理 %1$d 塊</string>
   <string name="assistant_page_memory_diary_expand">展開其餘 %1$d 塊</string>
   <string name="assistant_page_memory_diary_collapse">收合未注入的塊</string>
+  <string name="assistant_page_memory_more_expand">展開其餘 %1$d 個</string>
+  <string name="assistant_page_memory_more_collapse">收合</string>
   <string name="assistant_page_memory_injected_tag">注入中</string>
   <string name="assistant_page_memory_pin">釘選</string>
   <string name="assistant_page_memory_unpin">取消釘選</string>

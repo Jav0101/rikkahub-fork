@@ -1592,6 +1592,8 @@
   <string name="assistant_page_memory_injection_digested">%1$d archived</string>
   <string name="assistant_page_memory_diary_expand">Show %1$d more</string>
   <string name="assistant_page_memory_diary_collapse">Collapse the rest</string>
+  <string name="assistant_page_memory_more_expand">Show %1$d more</string>
+  <string name="assistant_page_memory_more_collapse">Collapse</string>
   <string name="assistant_page_memory_injected_tag">In context</string>
   <string name="assistant_page_memory_pin">Pin</string>
   <string name="assistant_page_memory_unpin">Unpin</string>

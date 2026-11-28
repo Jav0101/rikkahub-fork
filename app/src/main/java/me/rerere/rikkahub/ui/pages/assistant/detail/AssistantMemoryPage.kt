@@ -435,6 +435,8 @@ private fun MemoryFilesTab(
         MemoryRecall.window(memories.firstOrNull { it.path == RECALL_PATH }?.content.orEmpty())
     }
     var showAllDiary by rememberSaveable { mutableStateOf(false) }
+    // 「关于你」那一组钉满能占一整屏，平时要看的只有 profile、preferences、一张钉选和 recall
+    var showAllPinned by rememberSaveable { mutableStateOf(false) }
 
     // 空列表不滚动，占位才能在剩余空间里居中
     if (memoryGroups.isEmpty()) {
@@ -487,34 +489,62 @@ private fun MemoryFilesTab(
 
         memoryGroups.fastForEach { (directory, files) ->
             val isDiary = directory == MemoryFile.DIARY_DIR
-            val injectedFiles = if (isDiary) files.filter { it.path in injectedPaths } else files
+            // 根目录这一组是「关于你」：profile、preferences、钉选文件和 recall 都并在这里
+            val isYou = directory == "/"
+            // 折叠时留下的那些：日记留这次真正注入的块；「关于你」留 profile、preferences、
+            // 第一张钉选和 recall。其余钉选收起来，不占着一整屏
+            val kept = when {
+                isDiary -> files.filter { it.path in injectedPaths }
+                isYou -> {
+                    val firstPinned = files.firstOrNull { it.pinned }?.path
+                    files.filter { !it.pinned || it.path == firstPinned }
+                }
+                else -> files
+            }
             // 一块都没注入时不折叠：空分组比长列表更让人摸不着头脑
-            val canCollapse = isDiary && injectedFiles.isNotEmpty() && injectedFiles.size < files.size
-            val visible = if (canCollapse && !showAllDiary) injectedFiles else files
+            val canCollapse = (isDiary || isYou) && kept.isNotEmpty() && kept.size < files.size
+            val expanded = if (isYou) showAllPinned else showAllDiary
+            val visible = if (canCollapse && !expanded) kept else files
 
             CardGroup(
                 title = { Text(memorySectionTitle(directory)) },
             ) {
-                // 日记倒序排，"更早的块"在下面：展开/收起的开关放在列表最前，
+                // 倒序排的、"更早的"都在下面的分组，开关放在列表最前：
                 // 展开以后不用一路滑到卡片末尾才收得起来
                 if (canCollapse) {
                     item(
-                        onClick = { showAllDiary = !showAllDiary },
+                        onClick = {
+                            if (isYou) {
+                                showAllPinned = !showAllPinned
+                            } else {
+                                showAllDiary = !showAllDiary
+                            }
+                        },
                         headlineContent = {
                             Text(
-                                if (showAllDiary) {
-                                    stringResource(R.string.assistant_page_memory_diary_collapse)
+                                if (expanded) {
+                                    stringResource(
+                                        if (isYou) {
+                                            R.string.assistant_page_memory_more_collapse
+                                        } else {
+                                            R.string.assistant_page_memory_diary_collapse
+                                        }
+                                    )
                                 } else {
                                     stringResource(
-                                        R.string.assistant_page_memory_diary_expand,
-                                        files.size - injectedFiles.size,
+                                        if (isYou) {
+                                            R.string.assistant_page_memory_more_expand
+                                        } else {
+                                            R.string.assistant_page_memory_diary_expand
+                                        },
+                                        files.size - kept.size,
                                     )
                                 }
                             )
                         },
                         trailingContent = {
                             Icon(
-                                imageVector = if (showAllDiary) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
+                                imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
                                 contentDescription = null,
                             )
                         },
@@ -525,7 +555,7 @@ private fun MemoryFilesTab(
                     item(
                         onClick = { onOpenMemory(memory.path) },
                         // 展开后注入中和未注入混在一起，得标一下才知道哪些正在上下文里
-                        overlineContent = if (canCollapse && showAllDiary && injectedNow) {
+                        overlineContent = if (canCollapse && expanded && injectedNow) {
                             {
                                 Text(
                                     text = stringResource(R.string.assistant_page_memory_injected_tag),

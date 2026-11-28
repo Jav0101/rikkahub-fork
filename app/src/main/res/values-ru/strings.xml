@@ -1830,6 +1830,8 @@
   <string name="assistant_page_memory_injection_digested">%1$d обработано</string>
   <string name="assistant_page_memory_diary_expand">Показать ещё %1$d</string>
   <string name="assistant_page_memory_diary_collapse">Свернуть остальные</string>
+  <string name="assistant_page_memory_more_expand">Показать ещё %1$d</string>
+  <string name="assistant_page_memory_more_collapse">Свернуть</string>
   <string name="assistant_page_memory_injected_tag">В контексте</string>
   <string name="assistant_page_memory_pin">Закрепить</string>
   <string name="assistant_page_memory_unpin">Открепить</string>

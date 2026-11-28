@@ -1828,6 +1828,8 @@
   <string name="assistant_page_memory_injection_digested">%1$d مؤرشفة</string>
   <string name="assistant_page_memory_diary_expand">عرض %1$d أخرى</string>
   <string name="assistant_page_memory_diary_collapse">طي البقية</string>
+  <string name="assistant_page_memory_more_expand">عرض %1$d أخرى</string>
+  <string name="assistant_page_memory_more_collapse">طي</string>
   <string name="assistant_page_memory_injected_tag">في السياق</string>
   <string name="assistant_page_memory_pin">تثبيت</string>
   <string name="assistant_page_memory_unpin">إلغاء التثبيت</string>

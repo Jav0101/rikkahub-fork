@@ -1831,6 +1831,8 @@
   <string name="assistant_page_memory_injection_digested">%1$d abgelegt</string>
   <string name="assistant_page_memory_diary_expand">%1$d weitere anzeigen</string>
   <string name="assistant_page_memory_diary_collapse">Rest ausblenden</string>
+  <string name="assistant_page_memory_more_expand">%1$d weitere anzeigen</string>
+  <string name="assistant_page_memory_more_collapse">Zuklappen</string>
   <string name="assistant_page_memory_injected_tag">Im Kontext</string>
   <string name="assistant_page_memory_pin">Anheften</string>
   <string name="assistant_page_memory_unpin">Loslösen</string>

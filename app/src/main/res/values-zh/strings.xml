@@ -1603,6 +1603,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="assistant_page_memory_injection_digested">已整理 %1$d 块</string>
   <string name="assistant_page_memory_diary_expand">展开其余 %1$d 块</string>
   <string name="assistant_page_memory_diary_collapse">收起未注入的块</string>
+  <string name="assistant_page_memory_more_expand">展开其余 %1$d 个</string>
+  <string name="assistant_page_memory_more_collapse">收起</string>
   <string name="assistant_page_memory_injected_tag">注入中</string>
   <string name="assistant_page_memory_pin">钉选</string>
   <string name="assistant_page_memory_unpin">取消钉选</string>

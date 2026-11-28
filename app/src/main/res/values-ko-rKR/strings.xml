@@ -1830,6 +1830,8 @@ mDNS 주소: .local 호스트네임을 사용하며, IP를 몰라도 같은 네�
   <string name="assistant_page_memory_injection_digested">정리됨 %1$d개</string>
   <string name="assistant_page_memory_diary_expand">나머지 %1$d개 펼치기</string>
   <string name="assistant_page_memory_diary_collapse">주입되지 않은 항목 접기</string>
+  <string name="assistant_page_memory_more_expand">나머지 %1$d개 펼치기</string>
+  <string name="assistant_page_memory_more_collapse">접기</string>
   <string name="assistant_page_memory_injected_tag">주입 중</string>
   <string name="assistant_page_memory_pin">고정</string>
   <string name="assistant_page_memory_unpin">고정 해제</string>
