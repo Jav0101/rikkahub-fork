@@ -1,14 +1,57 @@
 <div align="center">
   <img src="docs/icon.png" alt="App Icon" width="100" />
   <h1>RikkaHub</h1>
+  <p><b>Unofficial fork · personal build</b></p>
 
 A native Android LLM chat client that supports switching between different providers for
 conversations 🤖💬
 
-Click to join our Discord server 👉 [【RikkaHub】](https://discord.gg/9weBqxe5c4)
-
 [简体中文](README_ZH_CN.md) | [繁體中文](README_ZH_TW.md) | English
+
+Questions about this fork 👉 [Open an issue](../../issues)  
+Upstream community 👉 [RikkaHub Discord](https://discord.gg/9weBqxe5c4)
 </div>
+
+> [!IMPORTANT]
+> **Unofficial fork of [RikkaHub](https://github.com/rikkahub/rikkahub). Not affiliated with or endorsed by the upstream project — please report problems here, not upstream.**
+>
+> - Based on upstream **3.3.1**, licensed AGPL-3.0 like the original — see [LICENSE](LICENSE)
+> - Package name is `me.rerere.rikkahub.fork`, so it can sit next to the official app
+> - Builds are published in this repo's [Releases](../../releases). The in-app update check is switched off on purpose: the official channel serves an APK this build cannot replace.
+
+### What this fork changes
+
+**Memory**
+- Consolidation runs per compression block: only the span that was just compressed gets digested, and progress is tracked per block
+- Blocks are injected under a token budget; blocks still waiting to be digested do not consume it
+- Diary blocks are listed newest first, and yesterday's block stays as a baseline when today already has one
+- One size limit for every memory file; up to ten files can be pinned and are injected in full each turn
+- Deleting a memory file takes three steps, and the consolidation result reports which blocks were dropped
+- Under a shared memory library, switches are kept in sync across the assistants that use it
+
+**Recall**
+- A separate short-term store, retrieved each turn and injected as a few entries
+- On-device vector search fused with lexical scoring, with a readable breakdown (matched terms, cosine)
+- A matched term can be tapped to add it to the ignore list
+- Recalled entries can be inspected and removed under each reply; removing one also clears it from history
+
+**Proactive messages**
+- Fires on a randomized 15–30 minute timer, with a request prefix byte-identical to normal chat so it hits the prompt cache
+- The model may stay silent with `[PASS]`; nothing is stored in that case
+- Quiet hours, with optional weather and daily app usage as context
+- The switch is shared across a memory library, and only the most recently active conversation receives it
+- Uses streaming endpoints, for gateways that reject non-streaming calls
+
+**Scheduled notes**
+- The model can book a moment to speak
+- A note can be dropped without saying anything, and notes due within five minutes of each other are merged into one message
+
+**Everything else**
+- Automatic translation of reasoning traces, switchable back to the original
+- Automatic fallback when a model rejects `reasoning = none`
+- Images are compressed according to their shape before sending
+- Custom compression prompt
+- Request logs can be exported to a file
 
 <div align="center">
   <img src="docs/img/poster.png" alt="RikkaHub" width="800" />
@@ -16,9 +59,9 @@ Click to join our Discord server 👉 [【RikkaHub】](https://discord.gg/9weBqx
 
 ## 🚀 Download
 
-🔗 [Download from Website](https://rikka-ai.com/download) (Recommended)
+**This fork — [Releases](../../releases).** `arm64-v8a`, self-signed. No in-app updates, so check back there.
 
-🔗 [Download from Google Play](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)
+**Upstream — [Website](https://rikka-ai.com/download) · [Google Play](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)**
 
 > [!WARNING]
 > There are many forked versions of RikkaHub. Issues with forks are unrelated to RikkaHub, so please use forks with caution to avoid privacy leaks or excessive permission requests.

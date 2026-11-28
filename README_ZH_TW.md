@@ -1,14 +1,62 @@
 <div align="center">
   <img src="docs/icon.png" alt="App 圖標" width="100" />
   <h1>RikkaHub</h1>
+  <p><b>非官方修改版 · 個人建置</b></p>
 
 一個原生Android LLM 聊天客戶端，支持切換不同的供應商進行聊天 🤖💬
 
-點擊加入我們的Discord伺服器 👉 [【RikkaHub】](https://discord.gg/9weBqxe5c4)
-
 [English](README.md) | 繁體中文 | [简体中文](README_ZH_CN.md)
 
+這個版本的問題 👉 [提 issue](../../issues)  
+上游社群 👉 [RikkaHub Discord](https://discord.gg/9weBqxe5c4)
+
 </div>
+
+> [!IMPORTANT]
+> **這是 [RikkaHub](https://github.com/rikkahub/rikkahub) 的非官方修改版，與上游專案無關，也不受其支援——問題請提到這裡，不要提到上游。**
+>
+> - 基於上游 **3.3.1**，和原版一樣使用 AGPL-3.0 協議——見 [LICENSE](LICENSE)
+> - 套件名稱是 `me.rerere.rikkahub.fork`，可以和官方版同時安裝
+> - 安裝檔只在本倉庫的 [Releases](../../releases) 發佈。應用內的更新檢查已主動關閉：官方通道發的是官方包，這個版本裝不上。
+
+### 這個版本改了什麼
+
+**記憶**
+
+- 整理按壓縮區塊進行：只消化剛被壓縮的那一段，進度按區塊記，中途打斷不會從頭再來
+- 壓縮區塊按 token 預算注入；還沒輪到的區塊不佔這份預算
+- 日記區塊倒序排列，今天有區塊時仍保留昨天那一塊作基線
+- 所有記憶檔案統一一個長度上限；最多十個檔案可以釘選，釘上後每輪整篇注入
+- 刪除記憶檔案改成三步確認；整理結果裡會報出這一輪刪掉了哪些區塊
+- 全域記憶模式下開關按庫統一：幾個助手共用一個記憶庫時，整理、主動訊息這些設定是同步的
+
+**召回**
+
+- 獨立的短期召回庫，每輪檢索幾條注入，寫入時就去重
+- 本機向量檢索和關鍵字打分融合，附一份看得懂的明細：命中了哪些詞、餘弦多少
+- 明細裡的命中詞可以點一下直接加進忽略詞表
+- 召回條目能在每條回覆下方查看、逐條刪除；刪掉的會同步清出歷史
+
+**主動訊息**
+
+- 按 15–30 分鐘隨機觸發（可改），請求前綴和正常對話逐位元組相同，能命中提示詞快取
+- 模型不想說話就回 `[PASS]`，什麼都不留
+- 可設免打擾；可選附帶天氣和當天應用程式使用情況
+- 同一個記憶庫下的開關是同步的，只投給庫裡最近活躍的那個會話
+- 走串流請求，相容只放串流入口的閘道
+
+**小紙條**
+
+- 模型可以約一個時刻到點開口
+- 到點不想說就作廢；五分鐘內到點的幾張會合併成一條訊息
+
+**其他**
+
+- 思考鏈自動翻譯：非中文的推理翻成目標語言，可隨時切回原文
+- 模型不支援「關閉思考」時自動降一檔，不再整輪失敗
+- 傳送圖片前按圖片形狀自動壓縮
+- 壓縮提示詞可自訂
+- 請求日誌可匯出為檔案
 
 <div align="center">
   <img src="docs/img/poster.png" alt="RikkaHub" width="800" />
@@ -16,9 +64,9 @@
 
 ## 🚀 下載
 
-🔗 [前往官網下載](https://rikka-ai.com/download)（推薦）
+**這個版本——[本倉庫 Releases](../../releases)。** arm64-v8a，自簽章。應用內不推送更新，想升級就回這裡看。
 
-🔗 [前往 Google Play 下載](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)
+**上游原版——[官網](https://rikka-ai.com/download) · [Google Play](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)**
 
 > [!WARNING]
 > RikkaHub 存在許多 fork 版本，fork 版本出現問題與 RikkaHub 無關，請謹慎使用 fork 版本，避免隱私洩露或者過度索要權限問題。

@@ -23,6 +23,15 @@ import okhttp3.Request
 
 private const val API_URL = "https://updates.rikka-ai.com/"
 
+/**
+ * 这个 fork 不走官方更新通道。
+ *
+ * 官方接口发回来的是官方安装包：本包名多了 .fork 后缀、签名也不同，下载下来只会
+ * 在手机上多装一个官方版，不会覆盖当前应用。开着只会让人以为更新失败。
+ * 要接自己的更新源，把这里改回 true 并换掉 [API_URL] 与解析格式。
+ */
+private const val UPDATE_CHECK_ENABLED = false
+
 class UpdateChecker(
     private val client: OkHttpClient,
     appScope: AppScope,
@@ -36,7 +45,9 @@ class UpdateChecker(
     )
 
     private fun checkUpdate(): Flow<UiState<UpdateInfo>> = flow {
+        // 停在 Loading：UpdateCard 只在成功或失败时渲染，这样整张卡片不会出现
         emit(UiState.Loading)
+        if (!UPDATE_CHECK_ENABLED) return@flow
         emit(
             UiState.Success(
                 data = try {
