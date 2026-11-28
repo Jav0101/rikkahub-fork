@@ -22,35 +22,32 @@ Upstream community 👉 [RikkaHub Discord](https://discord.gg/9weBqxe5c4)
 ### What this fork changes
 
 **Memory**
-- Consolidation runs per compression block: only the span that was just compressed gets digested, and progress is tracked per block
-- Blocks are injected under a token budget; blocks still waiting to be digested do not consume it
-- Diary blocks are listed newest first, and yesterday's block stays as a baseline when today already has one
-- One size limit for every memory file; up to ten files can be pinned and are injected in full each turn
-- Deleting a memory file takes three steps, and the consolidation result reports which blocks were dropped
-- Under a shared memory library, switches are kept in sync across the assistants that use it
+- Consolidation runs per conversation summary: only the part that was just compressed gets digested, and progress is tracked per part
+- Summaries take up to 2500 tokens of each conversation's context: the digested ones are added newest first until the budget is full; those not yet digested do not use that budget
+- One memory file is capped at about 1300 characters
+- Up to ten memory files can be pinned; pinned files are sent in full with every conversation
+- When several assistants share one memory library, the consolidation and proactive-message switches stay in sync
 
 **Recall**
-- A separate short-term store, retrieved each turn and injected as a few entries
-- On-device vector search fused with lexical scoring, with a readable breakdown (matched terms, cosine)
-- A matched term can be tapped to add it to the ignore list
-- Recalled entries can be inspected and removed under each reply; removing one also clears it from history
+- A separate short-term recall pool: the 3 most relevant entries from the last 28 days are picked for each conversation
+- Every recalled entry states why it matched: which words it hit and how similar it was
+- Tap a matched word to exclude it from future matching
+- Recalled entries can be viewed and removed under each reply
 
 **Proactive messages**
-- Fires on a randomized 15–30 minute timer, with a request prefix byte-identical to normal chat so it hits the prompt cache
-- The model may stay silent with `[PASS]`; nothing is stored in that case
-- Quiet hours, with optional weather and daily app usage as context
-- The switch is shared across a memory library, and only the most recently active conversation receives it
-- Uses streaming endpoints, for gateways that reject non-streaming calls
+- Every 15–30 minutes the model is asked whether it wants to speak (interval adjustable); if not, nothing is left behind
+- Quiet hours supported
+- Can include the weather and today's app usage
+- Each message is capped at 800 tokens
 
-**Scheduled notes**
-- The model can book a moment to speak
-- A note can be dropped without saying anything, and notes due within five minutes of each other are merged into one message
+**Scheduled messages**
+- The AI can book a moment to speak
+- It may pass without saying anything; several due within five minutes are merged into one
 
 **Everything else**
-- Automatic translation of reasoning traces, switchable back to the original
-- Automatic fallback when a model rejects `reasoning = none`
-- Images are compressed according to their shape before sending
-- Custom compression prompt
+- Reasoning is auto-translated into your target language, switchable back to the original
+- Images are compressed before sending
+- The prompt used to organize memory can be edited
 - Request logs can be exported to a file
 
 <div align="center">
