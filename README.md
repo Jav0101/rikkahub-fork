@@ -21,33 +21,32 @@ Upstream community 👉 [RikkaHub Discord](https://discord.gg/9weBqxe5c4)
 
 ### What this fork changes
 
-**Memory**
-- Consolidation runs per conversation summary: only the part that was just compressed gets digested, and progress is tracked per part
-- Summaries take up to 2500 tokens of each conversation's context: the digested ones are added newest first until the budget is full; those not yet digested do not use that budget
-- One memory file is capped at about 1300 characters
-- Up to ten memory files can be pinned; pinned files are sent in full with every conversation
-- When several assistants share one memory library, the consolidation and proactive-message switches stay in sync
-
 **Recall**
-- A separate short-term recall pool: the 3 most relevant entries from the last 28 days are picked for each conversation
+- When the model dreams, it writes a set of short-term recall entries alongside the memory files: each conversation brings in the 3 most relevant entries from the last 28 days
 - Every recalled entry states why it matched: which words it hit and how similar it was
 - Tap a matched word to exclude it from future matching
 - Recalled entries can be viewed and removed under each reply
 
+**Memory**
+- Dreaming works through compressed summaries one by one: with auto-dream on, it fires once every 2 summaries
+- In each conversation's context, summaries already turned into memory are added newest first and take at most 2500 tokens; summaries not yet processed do not use that budget and go in full
+- One memory file is capped at about 1300 characters
+- Up to ten memory files can be pinned; pinned files go in full with every conversation
+- When several assistants share one memory library, the dreaming and proactive-message switches stay in sync
+
 **Proactive messages**
-- Every 15–30 minutes the model is asked whether it wants to speak (interval adjustable); if not, nothing is left behind
+- Every 15–30 minutes (interval adjustable) the model is asked whether it wants to speak; if not, nothing is left behind
 - Quiet hours supported
 - Can include the weather and today's app usage
-- Each message is capped at 800 tokens
 
 **Scheduled messages**
-- The AI can book a moment to speak
-- It may pass without saying anything; several due within five minutes are merged into one
+- The AI can book a point in time and speak when it arrives
+- It may pass when the time comes; several due within five minutes are merged into one
 
 **Everything else**
 - Reasoning is auto-translated into your target language, switchable back to the original
 - Images are compressed before sending
-- The prompt used to organize memory can be edited
+- The compression prompt is customizable
 - Request logs can be exported to a file
 
 <div align="center">
