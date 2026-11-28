@@ -20,6 +20,9 @@ private const val STALE_AFTER_MS = 12 * 60 * 60 * 1000L
 internal const val SCHEDULE_RETRY_MINUTES = 5L
 internal const val SCHEDULE_MAX_ATTEMPTS = 3
 
+/** 到点时间相差不超过这么多分钟的纸条合成一次投递：分开发就是同一件事连着说两遍 */
+internal const val SCHEDULE_MERGE_WINDOW_MINUTES = 5L
+
 /**
  * 待发纸条的排期。
  *

@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import java.time.LocalDate
@@ -63,6 +64,7 @@ import me.rerere.rikkahub.data.ai.MemoryRecall
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.proactiveIdleAllows
 import me.rerere.rikkahub.data.ai.ProactiveWeatherProvider
+import me.rerere.rikkahub.data.ai.SCHEDULE_MERGE_WINDOW_MINUTES
 import me.rerere.rikkahub.data.ai.ScheduledMessage
 import me.rerere.rikkahub.data.ai.ScheduledMessageScheduler
 import me.rerere.rikkahub.data.ai.ScheduledMessageStore
@@ -77,6 +79,7 @@ import me.rerere.rikkahub.data.ai.prompts.UpcomingNote
 import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveInstruction
 import me.rerere.rikkahub.data.ai.prompts.buildProactiveSnapshot
+import me.rerere.rikkahub.data.ai.prompts.ScheduledNote
 import me.rerere.rikkahub.data.ai.prompts.buildScheduledMessageInstruction
 import me.rerere.rikkahub.data.ai.prompts.proactiveReplyOrNull
 import me.rerere.rikkahub.data.ai.prompts.proactiveText
@@ -1472,6 +1475,11 @@ class ChatService(
      */
     suspend fun deliverScheduledMessage(id: String): Boolean {
         val message = scheduledMessageStore.find(id) ?: return false
+        // 到点时间挨得很近的纸条合成一次投递：分开发就是同一件事连着说两遍。
+        // 按纸条自己的时间比，不用 now：WorkManager 延迟唤醒时 now 已经偏后
+        val batch = scheduledMessageStore.ofMemory(message.memoryId)
+            .filter { abs(it.dueAtMs - message.dueAtMs) <= SCHEDULE_MERGE_WINDOW_MINUTES * 60_000L }
+            .ifEmpty { listOf(message) }
         val settings = settingsStore.awaitLoaded()
         val owner = settings.assistants.firstOrNull { it.id.toString() == message.assistantId }
         // 约它的助手被删了，或者这个功能被关掉了：纸条失去意义
@@ -1499,7 +1507,7 @@ class ChatService(
                 val conversation = session.state.value
                 if (conversation.messageNodes.isEmpty()) {
                     // 空对话永远等不到能说话的那一刻，留着只会在每次启动时重排一遍
-                    scheduledMessageStore.remove(message.id)
+                    batch.forEach { scheduledMessageStore.remove(it.id) }
                     return@withLoadedSession false
                 }
 
@@ -1507,7 +1515,7 @@ class ChatService(
                     conversation.isAwaitingToolApproval ||
                     session.inbox.state.value.messages.isNotEmpty()
                 if (blocked) {
-                    postponeScheduledMessage(message)
+                    postponeScheduledMessages(batch)
                     return@withLoadedSession false
                 }
 
@@ -1524,10 +1532,10 @@ class ChatService(
                     .lastOrNull { it.currentMessage.role == MessageRole.USER }?.currentMessage
                 val lastSpeaker = conversation.messageNodes
                     .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }?.currentMessage
+                if (batch.size > 1) Log.i(TAG, "merging ${batch.size} scheduled messages")
                 val instruction = buildScheduledMessageInstruction(
                     now = ZonedDateTime.now(),
-                    note = message.note,
-                    context = message.context,
+                    notes = batch.map { ScheduledNote(it.note, it.context) },
                     minutesSinceUserMessage = lastUser
                         ?.let { (now - it.createdAt.toInstant(timeZone)).inWholeMinutes },
                     minutesSinceAssistantMessage = lastSpeaker
@@ -1543,8 +1551,8 @@ class ChatService(
                 val elapsed = startedAt.elapsedNow()
                 val spoken = result.message.proactiveReplyOrNull()
                 if (spoken == null) {
-                    // 读了纸条、决定不提：这条消息的使命已经结束，正常消化掉
-                    scheduledMessageStore.remove(message.id)
+                    // 读了纸条、决定不提：这批纸条的使命已经结束，正常消化掉
+                    batch.forEach { scheduledMessageStore.remove(it.id) }
                     return@withLoadedSession false
                 }
                 val text = spoken.proactiveText()
@@ -1570,11 +1578,11 @@ class ChatService(
                     }
                 }
                 if (updated == null) {
-                    postponeScheduledMessage(message)
+                    postponeScheduledMessages(batch)
                     return@withLoadedSession false
                 }
                 session.flush()
-                scheduledMessageStore.remove(message.id)
+                batch.forEach { scheduledMessageStore.remove(it.id) }
 
                 // 纸条同样要翻思考链：它和随机主动消息长得一样，只有投递理由不同
                 val scheduledNodeId = updated.messageNodes.last().id
@@ -1598,19 +1606,24 @@ class ChatService(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "deliver scheduled message failed", e)
-            postponeScheduledMessage(message)
+            postponeScheduledMessages(batch)
             false
         }
     }
 
-    /** 撞车往后挪；次数用尽就丢弃并留一条日志 */
-    private suspend fun postponeScheduledMessage(message: ScheduledMessage) {
-        val next = scheduledMessageScheduler.postpone(message)
-        if (next == null) {
-            Log.w(TAG, "scheduled message ${message.id} dropped after ${message.attempts} attempts")
-            scheduledMessageStore.remove(message.id)
-        } else {
-            scheduledMessageStore.upsert(next)
+    /** 撞车整批往后挪；次数用尽就丢弃并留一条日志。同一个 now 让它们下次仍然同时到点、继续合并 */
+    private suspend fun postponeScheduledMessages(messages: List<ScheduledMessage>) {
+        val now = System.currentTimeMillis()
+        messages.forEach { message ->
+            // 并发触发的另一次投递可能已经把这批消化掉了；这时再把旧的写回去，纸条就复活了
+            if (scheduledMessageStore.find(message.id) == null) return@forEach
+            val next = scheduledMessageScheduler.postpone(message, now)
+            if (next == null) {
+                Log.w(TAG, "scheduled message ${message.id} dropped after ${message.attempts} attempts")
+                scheduledMessageStore.remove(message.id)
+            } else {
+                scheduledMessageStore.upsert(next)
+            }
         }
     }
 

@@ -124,10 +124,12 @@ internal data class UpcomingNote(
  *
  * 便签的正文和前因分开给，模型才知道哪句是"要说的"、哪句是"背景"。
  */
+/** 一张纸条在投递时真正要交代的两件事 */
+internal data class ScheduledNote(val note: String, val context: String)
+
 internal fun buildScheduledMessageInstruction(
     now: ZonedDateTime,
-    note: String,
-    context: String,
+    notes: List<ScheduledNote>,
     minutesSinceUserMessage: Long?,
     minutesSinceAssistantMessage: Long?,
 ): String = buildString {
@@ -136,12 +138,23 @@ internal fun buildScheduledMessageInstruction(
     append("（")
     append(weekdayName(now.dayOfWeek.value))
     appendLine("）。")
-    appendLine("这是你之前写给自己的纸条：")
-    append("- 要做什么：")
-    appendLine(note.trim())
-    if (context.isNotBlank()) {
-        append("- 前因：")
-        appendLine(context.trim())
+    if (notes.size <= 1) {
+        val only = notes.singleOrNull()
+        appendLine("这是你之前写给自己的纸条：")
+        appendLine("- 要做什么：${only?.note.orEmpty().trim()}")
+        only?.context?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            appendLine("- 前因：$it")
+        }
+    } else {
+        // 同一时刻的几张纸条合成一次投递：分开说就是同一件事连着讲两遍
+        appendLine("这个时刻你给自己留了 ${notes.size} 张纸条：")
+        notes.forEachIndexed { index, item ->
+            appendLine("${index + 1}. ${item.note.trim()}")
+            item.context.trim().takeIf { it.isNotEmpty() }?.let {
+                appendLine("   前因：$it")
+            }
+        }
+        appendLine("合成一条消息说：讲一遍就够，不要逐条复述，也不要按纸条的条数分成几段。")
     }
     if (minutesSinceUserMessage != null) {
         append("距对方最后一条消息 ")
@@ -155,7 +168,10 @@ internal fun buildScheduledMessageInstruction(
     }
     appendLine()
     appendLine("要不要现在说，你自己判断。")
-    appendLine("- 要说就一到两句，不要铺垫")
+    appendLine(
+        if (notes.size <= 1) "- 要说就一到两句，不要铺垫"
+        else "- 要说就两三句讲完，不要铺垫"
+    )
     appendLine("- 不要说这是定时消息，也不要提纸条这回事")
     appendLine("- 不说就只回 [PASS]")
     appendLine()
