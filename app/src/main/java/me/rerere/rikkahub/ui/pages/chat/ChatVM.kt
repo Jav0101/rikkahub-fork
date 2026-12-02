@@ -183,8 +183,10 @@ class ChatVM(
         }
     }
 
-    private fun createIncomingParts(files: List<Uri>): List<UIMessagePart> {
-        val localFiles = filesManager.createChatFilesByContents(files)
+    private suspend fun createIncomingParts(files: List<Uri>): List<UIMessagePart> {
+        // 上游把入参处理挪进 VM 时用的是不压缩的路径，这里把「发送前压缩图片」的开关接回去
+        val compress = settingsStore.settingsFlow.value.displaySetting.imageCompressMaxEdge > 0
+        val localFiles = filesManager.createChatFilesWithImageCompression(files, compress)
         val contentTypes = files.mapNotNull { file -> filesManager.getFileMimeType(file) }
         return buildList {
             localFiles.forEachIndexed { index, file ->
