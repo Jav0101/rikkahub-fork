@@ -443,19 +443,20 @@ class MemoryRecallTest {
 
         assertEquals(2, window.count)
         assertEquals(28L, window.keepDays)
-        assertEquals(280, window.maxEntries)
+        assertEquals(560, window.maxEntries)
     }
 
     @Test
     fun `窗口条数不超过条数上限`() {
         val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
         val random = java.util.Random(42)
-        val content = (0 until 300).joinToString("\n") {
+        // 多造一些，确保真的触发裁剪
+        val content = (0 until 600).joinToString("\n") {
             val text = (0 until 12).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
             "- (2026-10-20) $text"
         }
 
-        assertEquals(280, MemoryRecall.window(content, today).count)
+        assertEquals(560, MemoryRecall.window(content, today).count)
     }
 
     @Test

@@ -39,13 +39,10 @@ data class ActiveConversation(
     val lastUserMessageAt: Long? = null,
 )
 
-/** 找窗口时每个对话最多往回看几条节点：一轮两条，主动消息再占一条 */
-private const val LAST_USER_SCAN_NODES = 4
-
 /**
  * 按「最后一条用户消息」挑窗口。
  *
- * 传进来的候选按更新时间排好（最新的在前面），全部没说过话时就用第一个——
+ * 传进来的候选按最后用户发言时间排好（最新的在前面），全部没说过话时就用第一个——
  * 那时候只能退回到"哪个最近动过"，否则纸条就发不出去了。
  */
 internal fun pickMostRecentlyActive(
@@ -55,6 +52,22 @@ internal fun pickMostRecentlyActive(
         .mapNotNull { (conversation, at) -> at?.let { conversation to it } }
         .maxByOrNull { it.second }
     return latest?.first ?: candidates.firstOrNull()?.first
+}
+
+/**
+ * 会话里最后一条用户消息的时刻；切过分支时按当前选中的那条算。
+ *
+ * 这个值会跟着会话一起存进 conversationentity.last_user_message_at，
+ * 投递窗口直接读列，不再每次现扫节点——见 [ConversationRepository.findActiveConversation]。
+ */
+internal fun Conversation.lastUserMessageAtMillis(): Long? {
+    for (node in messageNodes.asReversed()) {
+        val message = node.messages.getOrNull(node.selectIndex) ?: continue
+        if (message.role == MessageRole.USER) {
+            return message.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        }
+    }
+    return null
 }
 
 class ConversationRepository(
@@ -84,14 +97,14 @@ class ConversationRepository(
     }
 
     /**
-     * 同一记忆库里"最近真的在用"的那个窗口，供定时纸条投递。
+     * 同一记忆库里"最近真的在用"的那个窗口，供主动消息和定时纸条投递。
      *
      * 判据是**你最后说话的时间**，不是对话的更新时间：主动消息自己也会把更新时间顶上去，
-     * 按更新时间排会让刚收到消息的那个对话变成"最新"，而按下"最后一条是不是它自己说的"来筛，
-     * 又会在刚发完一条之后把这个窗口判成没人看——投一次换一个地方，来回跳。
+     * 按更新时间排会让刚收到消息的那个对话变成"最新"。
      *
-     * 所以只看用户消息。一个都没说过话（全都是主动消息）时，退回到最近更新的那一个，
-     * 总比不发好。
+     * 这个时间跟着会话存进数据库（last_user_message_at），保存会话时重算，所以主动消息
+     * 发得再多也不会把自己挤出去——以前的实现是现扫最近 4 个节点找用户消息，
+     * 连发几条之后窗口里全是助手消息，这个对话就被判定成"没人说过话"，投递一路往旧对话掉。
      */
     suspend fun findActiveConversation(
         assistantIds: List<Uuid>,
@@ -104,7 +117,7 @@ class ConversationRepository(
         )
         if (entities.isEmpty()) return null
         val candidates = entities.map { entity ->
-            val at = lastUserMessageAt(entity.id)
+            val at = entity.lastUserMessageAt.takeIf { it > 0 }
             ActiveConversation(
                 id = Uuid.parse(entity.id),
                 assistantId = Uuid.parse(entity.assistantId),
@@ -115,24 +128,19 @@ class ConversationRepository(
     }
 
     /**
-     * 一个对话里最后一条用户消息的时刻；找不到返回 null。
+     * 给迁移上来的老会话补"最后用户发言时间"。
      *
-     * 倒着只看几条节点就够：一轮是"用户一条 + 助手一条"，而主动消息会自己占一条，
-     * 所以用户那条通常就在最近两三条之内，不用把整段历史读出来。
+     * 幂等：只处理还是 0 的会话。真的没有用户消息的会一直保持 0，下次启动再查一遍也就几条。
      */
-    private suspend fun lastUserMessageAt(conversationId: String): Long? {
-        val nodes = messageNodeDAO.getLastNodes(conversationId, LAST_USER_SCAN_NODES)
-        for (node in nodes) {
-            val messages = runCatching {
-                JsonInstant.decodeFromString<List<UIMessage>>(node.messages)
-            }.getOrNull() ?: continue
-            val current = messages.getOrNull(node.selectIndex) ?: messages.lastOrNull() ?: continue
-            if (current.role == MessageRole.USER) {
-                // createdAt 是本地时间，换算成毫秒再比大小
-                return current.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
-            }
+    suspend fun backfillLastUserMessageAt(onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }) {
+        val ids = conversationDAO.getConversationIdsWithoutLastUserMessage()
+        ids.forEachIndexed { index, id ->
+            val at = runCatching {
+                getConversationById(Uuid.parse(id))?.lastUserMessageAtMillis()
+            }.getOrNull()
+            if (at != null && at > 0) conversationDAO.updateLastUserMessageAt(id, at)
+            onProgress(index + 1, ids.size)
         }
-        return null
     }
 
     fun getConversationsOfAssistant(assistantId: Uuid): Flow<List<Conversation>> {
@@ -482,6 +490,8 @@ class ConversationRepository(
             workspaceCwd = conversation.workspaceCwd ?: "",
             folderId = conversation.folderId?.toString() ?: "",
             config = conversation.config?.let { JsonInstant.encodeToString(it) } ?: "",
+            // 每次保存都重算：删消息、切分支之后这个值也会跟着变
+            lastUserMessageAt = conversation.lastUserMessageAtMillis() ?: 0,
         )
     }
 

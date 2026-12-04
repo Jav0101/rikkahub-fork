@@ -58,6 +58,15 @@ data class MemoryFile(
      */
     val isDiary: Boolean get() = diaryDateOf(path) != null
 
+    /**
+     * 每次对话开头整篇交给模型的文件：profile、preferences 和钉选文件。
+     *
+     * 内容已经在系统提示词里，读工具再取一遍只会让模型以为自己没看过，
+     * 于是反复读同一个文件。所以 [MemoryTools] 对这类路径只回版本、不回正文。
+     */
+    val isAlwaysInContext: Boolean
+        get() = pinned || path == PROFILE_PATH || path == PREFERENCES_PATH
+
     /** 去掉目录和 .md 后缀的文件名 */
     val name: String get() = path.substringAfterLast('/').removeSuffix(".md")
 
@@ -85,8 +94,17 @@ data class MemoryFile(
         /** 日记所在目录；现在是压缩块，一天可以有多个文件 */
         const val DIARY_DIR = "/diary"
 
-        /** 系统自己写的文件（recall、日记块）用这个上限，不受模型的写作预算约束 */
+        /** 系统自己写的文件（日记块）用这个上限，不受模型的写作预算约束 */
         const val MAX_BYTES = 48 * 1024
+
+        /**
+         * /recall.md 单独一档。
+         *
+         * 它不进上下文（每轮只从里面检索 3 条），体积不影响 token；上限只防单行失控。
+         * 560 条 × 平均 80 字节已经到了 44KB，和 [MAX_BYTES] 只差一点，
+         * 用同一个上限的话条数还没到就先被字节卡住了。
+         */
+        const val RECALL_MAX_BYTES = 128 * 1024
 
         /**
          * 模型能写的记忆文件统一用这个上限。正文目标 600 字（约 1.8KB），这里留一倍余量：
@@ -104,10 +122,12 @@ data class MemoryFile(
          * 这个路径适用的字节上限。
          *
          * 模型能写的记忆文件（profile、preferences、主题文件）统一到 [MAX_MEMORY_BYTES]；
-         * recall 和日记块由系统自己写，体量不受这套写作规则约束，保留 [MAX_BYTES]。
+         * 日记块由系统自己写、每次整块注入，用 [MAX_BYTES]；recall 只被检索、不进上下文，
+         * 单独放宽到 [RECALL_MAX_BYTES]，好让条数上限先起作用。
          */
         fun limitBytesOf(path: String): Int = when {
-            path == RECALL_FILE || diaryDateOf(path) != null -> MAX_BYTES
+            path == RECALL_FILE -> RECALL_MAX_BYTES
+            diaryDateOf(path) != null -> MAX_BYTES
             else -> MAX_MEMORY_BYTES
         }
 

@@ -34,4 +34,15 @@ data class ConversationEntity(
     val folderId: String = "",
     @ColumnInfo("config", defaultValue = "")
     val config: String = "",
+    /**
+     * 最后一条用户消息的时刻（epoch millis）。
+     *
+     * 主动消息和定时纸条靠它挑"这个记忆库里最近在用的窗口"。以前是现扫最近 4 个节点去找，
+     * 而主动消息自己每发一条也占一个节点，攒够几条就把用户那句话挤出扫描范围，
+     * 于是窗口被判定成"没人说过话"，投递一路往旧对话掉。
+     *
+     * 0 表示这个会话没有用户消息（或者还没回填），回填见 ConversationRepository。
+     */
+    @ColumnInfo("last_user_message_at", defaultValue = "0")
+    val lastUserMessageAt: Long = 0,
 )

@@ -171,6 +171,19 @@ class MemoryRepositoryTest {
     }
 
     @Test
+    fun `the recall index outgrows a diary block`() = runBlocking {
+        // 560 条 recall 平均 80 字节就是 44KB，和日记块的 48KB 上限只差一点。
+        // 两者共用一个上限的话，条数还没到就先被字节卡住，所以 recall 单独放宽。
+        val long = "字".repeat(20_000) // ≈60KB：超过 48KB，但远小于 recall 的 128KB
+
+        val recall = repository.writeFile(assistant, "/recall.md", long)
+        val block = repository.writeFile(assistant, "/diary/2026-11-01-190000.md", long)
+
+        assertTrue(recall is MemoryWriteResult.Success)
+        assertTrue(block is MemoryWriteResult.Rejected)
+    }
+
+    @Test
     fun `an oversized file can shrink but not grow`() = runBlocking {
         // 迁移直接写库，不经过大小检查
         val lines = List(MemoryFile.MAX_BYTES / 1000 + 10) { "- [stated] Fact $it ${"x".repeat(1000)}\n" }

@@ -57,12 +57,20 @@ interface ConversationDAO {
      * 而定时纸条要投给"最近真的在用的那个窗口"。
      */
     @Query(
-        "SELECT * FROM conversationentity WHERE assistant_id IN (:assistantIds) ORDER BY update_at DESC LIMIT :limit"
+        "SELECT * FROM conversationentity WHERE assistant_id IN (:assistantIds) " +
+            "ORDER BY last_user_message_at DESC, update_at DESC LIMIT :limit"
     )
     suspend fun getRecentConversationsOfAssistants(
         assistantIds: List<String>,
         limit: Int,
     ): List<ConversationEntity>
+
+    /** 还没算过最后用户发言时间的会话（迁移上来的老数据，值都是 0） */
+    @Query("SELECT id FROM conversationentity WHERE last_user_message_at = 0")
+    suspend fun getConversationIdsWithoutLastUserMessage(): List<String>
+
+    @Query("UPDATE conversationentity SET last_user_message_at = :at WHERE id = :id")
+    suspend fun updateLastUserMessageAt(id: String, at: Long)
 
     @Query(
         "SELECT * FROM conversationentity WHERE title LIKE '%' || :searchText || '%' ORDER BY is_pinned DESC, update_at DESC"

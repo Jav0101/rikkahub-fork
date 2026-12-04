@@ -113,6 +113,9 @@ class RikkaHubApp : Application() {
         // 清理回不去的新会话留下的输入草稿
         pruneChatDrafts()
 
+        // 补上老会话的"最后用户发言时间"（36 版新列），主动消息靠它挑窗口
+        backfillLastUserMessageAt()
+
         // Extract builtin skills from assets after install/update
         extractBuiltinSkills()
 
@@ -252,6 +255,22 @@ class RikkaHubApp : Application() {
                 get<ChatDraftStore>().pruneUnsaved { conversationRepo.existsConversationById(it) }
             }.onFailure {
                 Log.e(TAG, "pruneChatDrafts failed", it)
+            }
+        }
+    }
+
+    /**
+     * 36 版给会话加了 last_user_message_at。迁移只能把列补成 0，老会话的真实时刻要在这里算一遍：
+     * 主动消息和定时纸条靠它挑"最近在用的窗口"，不补的话会退化成按更新时间挑，又回到投错窗口。
+     *
+     * 幂等，只处理还是 0 的会话，跑完以后每次启动只是一条 COUNT。
+     */
+    private fun backfillLastUserMessageAt() {
+        get<AppScope>().launch(Dispatchers.IO) {
+            runCatching {
+                get<ConversationRepository>().backfillLastUserMessageAt()
+            }.onFailure {
+                Log.e(TAG, "backfillLastUserMessageAt failed", it)
             }
         }
     }

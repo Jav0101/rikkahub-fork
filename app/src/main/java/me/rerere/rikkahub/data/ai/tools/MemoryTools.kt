@@ -77,7 +77,11 @@ fun buildMemoryTools(
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
-        description = "Read one or more memory files. Returns each file's content and version.",
+        description = """
+            Read one or more memory files. Returns each file's content and version.
+            profile, preferences and pinned files are already in your context in full: asking for them returns
+            only their version, which you pass as if_version to edit them directly.
+        """.trimIndent(),
         parameters = {
             InputSchema.Obj(
                 properties = buildJsonObject {
@@ -100,13 +104,27 @@ fun buildMemoryTools(
             }.take(MAX_READ_PATHS)
             if (paths.isEmpty()) error("path is required")
 
-            val files = paths.associateWith { path ->
+            // 三分类：正常返回正文 / 已经整篇在上文（只回版本）/ 读不到
+            val readable = mutableListOf<MemoryFile>()
+            val inContext = mutableListOf<MemoryFile>()
+            val notFound = mutableListOf<String>()
+            paths.distinct().forEach { path ->
                 // 日记由压缩写入、由后台整理整段消费；召回库只由检索注入，两者都不给对话模型读
-                if (isDiary(path) || isRecall(path)) null else repository.getFile(assistantId, path)
+                if (isDiary(path) || isRecall(path)) {
+                    notFound.add(path)
+                    return@forEach
+                }
+                val file = repository.getFile(assistantId, path)
+                when {
+                    file == null -> notFound.add(path)
+                    // 正文已经在 system prompt 里。再回一遍会让模型以为自己没看过，于是反复读
+                    file.isAlwaysInContext -> inContext.add(file)
+                    else -> readable.add(file)
+                }
             }
             toolOutput {
                 put("files", buildJsonArray {
-                    files.values.filterNotNull().forEach { file ->
+                    readable.forEach { file ->
                         add(buildJsonObject {
                             put("path", file.path)
                             put("version", file.version)
@@ -114,7 +132,21 @@ fun buildMemoryTools(
                         })
                     }
                 })
-                val notFound = files.filterValues { it == null }.keys
+                if (inContext.isNotEmpty()) {
+                    put("already_in_context", buildJsonArray {
+                        inContext.forEach { file ->
+                            add(buildJsonObject {
+                                put("path", file.path)
+                                put("version", file.version)
+                                put(
+                                    "note",
+                                    "This file is already above in full. Do not read it again: " +
+                                        "edit it directly and pass this version as if_version.",
+                                )
+                            })
+                        }
+                    })
+                }
                 if (notFound.isNotEmpty()) {
                     put("not_found", buildJsonArray { notFound.forEach { add(it) } })
                 }

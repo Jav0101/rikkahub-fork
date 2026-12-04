@@ -62,11 +62,59 @@ class MemoryToolsTest {
 
     @Test
     fun `memory_read accepts a single path string`() = runBlocking {
+        repository.writeFile("assistant", "/topics/note.md", "- [stated] Likes tea\n")
+
+        val read = call(MemoryToolNames.READ) { put("path", "/topics/note.md") }
+
+        assertEquals("/topics/note.md", read.getValue("files").jsonArray.single().jsonObject.string("path"))
+    }
+
+    @Test
+    fun `files that are always in context give up their version but not their text`() = runBlocking {
         repository.writeFile("assistant", "/profile.md", "- [stated] Name is Lin\n")
+        repository.writeFile("assistant", "/preferences.md", "- [stated] Prefers short answers\n")
+        repository.writeFile("assistant", "/topics/food.md", "- [stated] Likes noodles\n")
+        repository.setPinned("assistant", "/topics/food.md", true)
 
-        val read = call(MemoryToolNames.READ) { put("path", "/profile.md") }
+        val read = call(MemoryToolNames.READ) {
+            put(
+                "path",
+                buildJsonArray {
+                    add("/profile.md")
+                    add("/preferences.md")
+                    add("/topics/food.md")
+                },
+            )
+        }
 
-        assertEquals("/profile.md", read.getValue("files").jsonArray.single().jsonObject.string("path"))
+        // 正文已经在 system prompt 里，不再回传，否则模型会以为自己没看过而反复读
+        assertTrue(read.getValue("files").jsonArray.isEmpty())
+        val inContext = read.getValue("already_in_context").jsonArray.map { it.jsonObject }
+        assertEquals(
+            listOf("/profile.md", "/preferences.md", "/topics/food.md"),
+            inContext.map { it.string("path") },
+        )
+        inContext.forEach { file ->
+            assertNull(file["content"])
+            // 版本还得给，不然模型改不动这几个文件
+            assertNotNull(file.string("version"))
+        }
+    }
+
+    @Test
+    fun `unpinning a file makes it readable again`() = runBlocking {
+        repository.writeFile("assistant", "/topics/food.md", "- [stated] Likes noodles\n")
+        repository.setPinned("assistant", "/topics/food.md", true)
+        repository.setPinned("assistant", "/topics/food.md", false)
+
+        val read = call(MemoryToolNames.READ) {
+            put("path", buildJsonArray { add("/topics/food.md") })
+        }
+
+        assertEquals(
+            "- [stated] Likes noodles\n",
+            read.getValue("files").jsonArray.single().jsonObject.string("content"),
+        )
     }
 
     @Test

@@ -13,10 +13,10 @@ import kotlin.math.pow
 // /recall.md：做梦整理时追加、每轮对话前检索的短期召回库
 const val RECALL_PATH = "/recall.md"
 
-// 条目保留 28 天，超 280 条挤最旧。可召回的时间范围不再靠「最近几天先不召回」来让位：
+// 条目保留 28 天，超 560 条挤最旧。可召回的时间范围不再靠「最近几天先不召回」来让位：
 // 而是从 28 天里去掉「已经完整进了系统提示词的那几天」，那几天再召回一遍是重复。
 private const val RECALL_KEEP_DAYS = 28L
-private const val RECALL_MAX_ENTRIES = 280
+private const val RECALL_MAX_ENTRIES = 560
 
 /** 写入时判重的相似度门槛，见 [MemoryRecall.similar] */
 private const val DUPLICATE_SIMILARITY = 0.75
