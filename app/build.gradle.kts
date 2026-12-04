@@ -26,8 +26,9 @@ android {
         applicationId = "me.rerere.rikkahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 201
-        versionName = "3.3.3"
+        // 上游 3.3.4 是 201，和我们已经发过的 3.3.3-201 撞号，这里往前挪一位便于区分
+        versionCode = 202
+        versionName = "3.3.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
