@@ -70,6 +70,45 @@ internal fun Conversation.lastUserMessageAtMillis(): Long? {
     return null
 }
 
+/**
+ * 从最后一条节点往前翻，翻到最新的那条用户消息就停。
+ *
+ * 补算历史会话专用：一个很长的对话可能有上千条节点，全读进来只为取一个时间太浪费，
+ * 正常情况下第一页就能命中。某一页读不出来（单行过大之类）就整页跳过，和加载整段历史时的
+ * 处理保持一致；翻到 [MAX_SCAN_NODES] 还没找到就放弃，不让一次补算无限跑下去。
+ */
+internal suspend fun scanLastUserMessageAt(
+    pageSize: Int = 32,
+    loadPage: suspend (limit: Int, offset: Int) -> List<MessageNodeEntity>?,
+): Long? {
+    require(pageSize > 0)
+    var offset = 0
+    while (offset < MAX_SCAN_NODES) {
+        // null = 这页读不出来，跳过继续往前翻
+        val page = loadPage(pageSize, offset) ?: run {
+            offset += pageSize
+            continue
+        }
+        if (page.isEmpty()) return null
+        for (node in page) {
+            val messages = runCatching {
+                JsonInstant.decodeFromString<List<UIMessage>>(node.messages)
+            }.getOrNull() ?: continue
+            val current = messages.getOrNull(node.selectIndex) ?: messages.lastOrNull() ?: continue
+            if (current.role == MessageRole.USER) {
+                return current.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+            }
+        }
+        // 不满一页说明到头了
+        if (page.size < pageSize) return null
+        offset += pageSize
+    }
+    return null
+}
+
+/** 补算时最多往回翻这么多条节点；正常对话里用户的话不会离末尾这么远 */
+private const val MAX_SCAN_NODES = 2_000
+
 class ConversationRepository(
     private val conversationDAO: ConversationDAO,
     private val messageNodeDAO: MessageNodeDAO,
@@ -130,18 +169,35 @@ class ConversationRepository(
     /**
      * 给迁移上来的老会话补"最后用户发言时间"。
      *
+     * 从末尾往前翻，翻到用户消息就停，不把整个会话读进内存——老会话可能很长，
+     * 而这句话通常就在最后几条里。
+     *
      * 幂等：只处理还是 0 的会话。真的没有用户消息的会一直保持 0，下次启动再查一遍也就几条。
      */
     suspend fun backfillLastUserMessageAt(onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }) {
         val ids = conversationDAO.getConversationIdsWithoutLastUserMessage()
         ids.forEachIndexed { index, id ->
-            val at = runCatching {
-                getConversationById(Uuid.parse(id))?.lastUserMessageAtMillis()
-            }.getOrNull()
+            // 从末尾往前翻，翻到用户消息就停，不把整个会话读进内存
+            val at = runCatching { lastUserMessageAtFromTail(id) }.getOrNull()
             if (at != null && at > 0) conversationDAO.updateLastUserMessageAt(id, at)
             onProgress(index + 1, ids.size)
         }
     }
+
+    private suspend fun lastUserMessageAtFromTail(conversationId: String): Long? =
+        scanLastUserMessageAt { limit, offset ->
+            try {
+                messageNodeDAO.getNodesOfConversationPagedDescending(conversationId, limit, offset)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SQLiteBlobTooBigException) {
+                e.printStackTrace()
+                null
+            } catch (e: IllegalStateException) {
+                e.printStackTrace()
+                null
+            }
+        }
 
     fun getConversationsOfAssistant(assistantId: Uuid): Flow<List<Conversation>> {
         return conversationDAO
